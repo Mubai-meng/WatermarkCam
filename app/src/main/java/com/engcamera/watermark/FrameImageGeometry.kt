@@ -10,7 +10,7 @@ import kotlin.math.sin
 
 /** 与主水印共用，旋转屏幕不改变物理边距。 */
 internal fun watermarkEdgeMargin(width: Int, height: Int): Int =
-    (minOf(width, height) * 0.015f).toInt().coerceAtLeast(4)
+    (minOf(width, height) * 0.0236f).toInt().coerceAtLeast(4)
 
 /** 正立成片与取景器之间只发生四分之一圈的旋转。角落用精确的 0、1 表示。 */
 internal fun rotateImageAnchor(x: Float, y: Float, degrees: Float): Pair<Float, Float> =

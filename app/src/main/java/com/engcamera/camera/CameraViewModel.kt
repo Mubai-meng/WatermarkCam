@@ -25,6 +25,7 @@ import com.engcamera.data.hasVisibleFields
 import com.engcamera.data.FrameRatio
 import com.engcamera.data.ThemeMode
 import com.engcamera.data.WatermarkState
+import com.engcamera.data.WatermarkField
 import com.engcamera.location.LocationSource
 import com.engcamera.scan.BarcodeAnalyzer
 import com.engcamera.plugin.QrPluginManager
@@ -95,6 +96,17 @@ data class CameraUiState(
     val zoomRatio: Float = 1f,
     val zoomMin: Float = 1f,
     val zoomMax: Float = 8f,
+    // ---------- 后置镜头角色（v0.6.79：右侧「广角」「微距」按钮真正生效） ----------
+    /** 主摄在 lensLabels 中的下标 */
+    val mainLensIndex: Int = 0,
+    /** 独立广角镜头下标（-1 = 无）；主摄逻辑变焦自带 <1 广角端时由 mainZoomMin 表征 */
+    val wideLensIndex: Int = -1,
+    /** 微距镜头下标（-1 = 不支持） */
+    val macroLensIndex: Int = -1,
+    /** 主摄自身变焦下限（<1 表示逻辑多摄自带超广角端，本机 0.67×） */
+    val mainZoomMin: Float = 1f,
+    /** 用户显式选择的镜头模式：0 常规（主摄）/ 1 广角 / 2 微距（广角与微距共用同一物理镜头时靠它区分高亮） */
+    val lensMode: Int = 0,
     /** 添加水印模式（给相册已有图片加水印）：待处理队列（uri + 宽高比）与当前索引 */
     val annotating: Boolean = false,
     val annotateQueue: List<AnnotateItem> = emptyList(),
@@ -132,6 +144,28 @@ data class CameraUiState(
     val collageProgressFraction: Float = 0f,
 ) {
     val confirming: Boolean get() = confirmation != null
+
+    /** 「广角」按钮可用：主摄自带 <1 广角端，或存在独立广角镜头 */
+    val wideSupported: Boolean
+        get() = !frontCamera && (mainZoomMin < 0.98f || wideLensIndex >= 0)
+
+    /** 「微距」按钮可用：存在最近对焦距离明显更近的微距镜头 */
+    val macroSupported: Boolean
+        get() = !frontCamera && macroLensIndex >= 0
+
+    /** 主摄当前已拉到广角端（主摄逻辑变焦 <1 倍率） */
+    private val onMainWideZoom: Boolean
+        get() = lensIndex == mainLensIndex && mainZoomMin < 0.98f && zoomRatio <= mainZoomMin + 0.03f
+
+    /** 广角当前生效：主摄已拉到广角端，或显式选了独立广角镜头 */
+    val wideActive: Boolean
+        get() = wideSupported && (
+            onMainWideZoom || (lensMode == 1 && wideLensIndex >= 0 && lensIndex == wideLensIndex)
+            )
+
+    /** 微距当前生效：显式进入微距模式且正用微距镜头（与广角共用一颗物理镜头时以此区分） */
+    val macroActive: Boolean
+        get() = macroSupported && lensMode == 2 && lensIndex == macroLensIndex
 
     val canChangeFrameRatio: Boolean
         get() = !recording && !capturing && !confirming && !annotating &&
@@ -655,6 +689,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             s.copy(
                 lensLabels = e.backLenses.map { it.label },
                 lensIndex = e.backLenses.indexOfFirst { it.cameraId == e.selectedLensId }.coerceAtLeast(0),
+                mainLensIndex = e.backLenses.indexOfFirst { it.cameraId == e.mainLensId }.coerceAtLeast(0),
+                wideLensIndex = e.backLenses.indexOfFirst { it.cameraId == e.wideLensId },
+                macroLensIndex = e.backLenses.indexOfFirst { it.cameraId == e.macroLensId },
+                mainZoomMin = e.mainZoomMin,
                 frontCamera = e.frontCamera,
                 videoQualities = qualities,
                 videoQualityIndex = currentIdx,
@@ -662,6 +700,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                 photoQualityIndex = photoIdx,
             )
         }
+        android.util.Log.i(
+            "CameraVM",
+            "lens roles: " + e.backLenses.joinToString {
+                "${it.cameraId}[${it.label} eq=${"%.1f".format(it.eqFocal)} mf=${"%.1f".format(it.minFocusDiopter)} z=${it.zoomMin}-${it.zoomMax}]"
+            } + " | main=${e.mainLensId} wide=${e.wideLensId} macro=${e.macroLensId}",
+        )
         setFlashMode(_ui.value.flashIndex)
         applyStartupZoom(e)
     }
@@ -752,11 +796,16 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         if (!locked && e != null && factor < 1f &&
             _ui.value.zoomRatio <= _ui.value.zoomMin + 0.01f && !e.frontCamera
         ) {
-            val idx = e.backLenses.indexOfFirst { it.cameraId == e.selectedLensId }
+            // 已到当前镜头最广端仍继续缩小：切更广一级的物理镜头。微距镜头除外（由「微距」按钮显式
+            // 控制，且主摄逻辑变焦通常已覆盖 0.6× 级广角）
+            val curEq = e.backLenses.firstOrNull { it.cameraId == e.selectedLensId }?.eqFocal ?: 0f
+            val wider = e.backLenses
+                .filter { it.eqFocal < curEq - 0.01f && it.cameraId != e.macroLensId }
+                .maxByOrNull { it.eqFocal }
             val now = android.os.SystemClock.elapsedRealtime()
-            if (idx > 0 && now - lastWiderSwitchAt > 600) {
+            if (wider != null && now - lastWiderSwitchAt > 600) {
                 lastWiderSwitchAt = now
-                selectLens(idx - 1)
+                switchBackLens(wider.cameraId, 1f, mode = 1)
                 return
             }
         }
@@ -773,6 +822,107 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         pendingStartupZoom = false // 用户手动变焦：不再用启动倍率覆盖
         engine?.setZoomRatio(target)
         _ui.update { it.copy(zoomRatio = target) }
+    }
+
+    /**
+     * 切到指定后摄镜头并预定倍率：重绑后由引擎 applyDesiredZoom 在 zoomState 回流时生效；
+     * 同时乐观刷新 UI 镜头下标与倍率（避免等一帧回流造成按钮状态闪跳）。
+     */
+    private fun switchBackLens(cameraId: String?, zoom: Float, mode: Int = 0) {
+        val e = engine ?: return
+        if (cameraId == null) return
+        pendingStartupZoom = false
+        e.selectLens(cameraId)
+        e.rememberDesiredZoom(zoom)
+        val idx = e.backLenses.indexOfFirst { it.cameraId == cameraId }.coerceAtLeast(0)
+        _ui.update { it.copy(lensIndex = idx, zoomRatio = zoom, lensMode = mode) }
+        rebind?.invoke()
+    }
+
+    /** 当前是否在后摄辅助镜头（微距镜头 / 独立广角镜头）上 */
+    private fun onAuxBackLens(st: CameraUiState = _ui.value): Boolean =
+        !st.frontCamera && (st.macroActive || (st.wideLensIndex >= 0 && st.lensIndex == st.wideLensIndex))
+
+    /**
+     * 缩放条快捷档位（今日水印风格右侧缩放条）：夹取到镜头支持范围并下发。
+     * 档位（1x / 2）按主摄倍率理解：当前在微距/独立广角镜头时先回主摄再套用该倍率（v0.6.79）。
+     */
+    fun setZoom(ratio: Float) {
+        val e = engine
+        val st = _ui.value
+        if (e != null && onAuxBackLens(st)) {
+            switchBackLens(e.mainLensId, ratio, mode = 0)
+            return
+        }
+        val target = ratio.coerceIn(st.zoomMin, st.zoomMax)
+        pendingStartupZoom = false // 用户手动变焦：不再用启动倍率覆盖
+        e?.setZoomRatio(target)
+        _ui.update { it.copy(zoomRatio = target) }
+    }
+
+    /**
+     * 右侧「广角」按钮（v0.6.79，真正可用）：
+     * - 未在广角：主摄逻辑变焦支持 <1 倍率（本机 0.67×~20×）时把主摄拉到最广端；否则切独立广角镜头；
+     * - 已处于广角：回主摄 1×。
+     */
+    fun toggleWideMode() {
+        val e = engine ?: return
+        val st = _ui.value
+        if (!st.wideSupported) {
+            showToast(I18n.t("当前设备不支持广角"))
+            return
+        }
+        val onMain = e.selectedLensId == e.mainLensId || e.selectedLensId == null
+        if (st.wideActive) {
+            // 已在广角 → 回主摄 1×
+            if (onMain) {
+                pendingStartupZoom = false
+                e.rememberDesiredZoom(1f)
+                e.setZoomRatio(1f)
+                _ui.update { it.copy(zoomRatio = 1f, lensMode = 0) }
+            } else {
+                switchBackLens(e.mainLensId, 1f, mode = 0)
+            }
+            return
+        }
+        val mainMin = e.mainZoomMin
+        if (mainMin < 0.98f) {
+            // 主摄逻辑多摄自带广角端：主摄拉到最广（本机 0.67× = 超广角等效视野）
+            if (onMain) {
+                pendingStartupZoom = false
+                e.rememberDesiredZoom(mainMin)
+                e.setZoomRatio(mainMin)
+                _ui.update { it.copy(zoomRatio = mainMin, lensMode = 1) }
+            } else {
+                switchBackLens(e.mainLensId, mainMin, mode = 1)
+            }
+            return
+        }
+        val wideId = e.wideLensId
+        if (wideId != null) {
+            switchBackLens(wideId, 1f, mode = 1)
+        } else {
+            showToast(I18n.t("当前设备不支持广角"))
+        }
+    }
+
+    /**
+     * 右侧「微距」按钮（v0.6.79，真正可用）：切到最近对焦距离明显更近的微距镜头
+     * （本机 = 超广角物理镜头 cameraId 4，最近对焦 3.5cm）；已在微距镜头 → 回主摄 1×。
+     */
+    fun toggleMacroMode() {
+        val e = engine ?: return
+        val st = _ui.value
+        val macroId = e.macroLensId
+        if (macroId == null || st.frontCamera) {
+            showToast(I18n.t("当前设备不支持微距"))
+            return
+        }
+        if (st.macroActive) {
+            switchBackLens(e.mainLensId, 1f, mode = 0)
+        } else {
+            switchBackLens(macroId, 1f, mode = 2)
+        }
     }
 
     /** 自定义文件保存目录（null = 默认 DCIM/Camera） */
@@ -796,6 +946,167 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         }
 
     override fun selectProject(id: String) = container.repository.selectProject(id)
+
+    // ---------- 今日水印风格水印面板 / 编辑水印面板（Phase 2/3）薄封装 ----------
+    /** 全部水印模板（内置 + 用户导入，按用户排序） */
+    val templates: StateFlow<List<com.engcamera.data.WatermarkTemplate>> =
+        container.repository.orderedTemplates
+
+    /** 水印面板点卡片：套用模板（沿用仓库既有逻辑：保留字段值/开关，只换布局样式） */
+    fun applyWatermarkTemplate(id: String) = container.repository.applyTemplate(id)
+
+    /** 编辑水印面板：字段开关（即时生效，取景水印实时更新） */
+    fun setWatermarkFieldEnabled(id: String, enabled: Boolean) {
+        container.repository.update { s ->
+            s.copy(fields = s.fields.map { if (it.id == id) it.copy(enabled = enabled) else it })
+        }
+    }
+
+    /** 编辑水印面板：改文本类字段内容（主动编辑即自动打开该字段开关，与完整编辑器一致） */
+    fun updateWatermarkFieldText(id: String, value: String) {
+        container.repository.update { s ->
+            s.copy(fields = s.fields.map { if (it.id == id) it.copy(value = value, enabled = true) else it })
+        }
+    }
+
+    /** 编辑水印面板：品牌图（logo）开关 */
+    fun setWatermarkLogoEnabled(enabled: Boolean) {
+        container.repository.update { it.copy(logoEnabled = enabled) }
+    }
+
+    /** 水印面板左「Ø」：关闭全部水印字段（无水印），可在编辑水印面板里逐项重新打开 */
+    fun disableAllWatermarkFields() {
+        container.repository.update { s ->
+            s.copy(fields = s.fields.map { it.copy(enabled = false) })
+        }
+    }
+
+    // ---------- 今日水印「编辑水印」就地字段编辑页（Phase 3.5 操作逻辑对齐） ----------
+
+    /**
+     * 字段编辑页「保存」：写回内容/标签/高亮并打开开关；[pinTop]=true 时把该字段挪到最前（置顶）。
+     * 高亮写的是字段自带的 highlight（v0.6.66 字段高亮），渲染器已支持。
+     */
+    fun updateWatermarkFieldEdit(
+        id: String,
+        value: String,
+        highlight: Boolean,
+        pinTop: Boolean,
+        label: String? = null,
+    ) {
+        container.repository.update { s ->
+            val edited = s.fields.map {
+                if (it.id == id) it.copy(
+                    value = value,
+                    label = label?.takeIf { l -> l.isNotBlank() } ?: it.label,
+                    highlight = highlight,
+                    enabled = true,
+                ) else it
+            }
+            val reordered = if (pinTop) {
+                val target = edited.firstOrNull { it.id == id }
+                if (target == null) edited else listOf(target) + edited.filterNot { it.id == id }
+            } else edited
+            s.copy(fields = reordered)
+        }
+        container.repository.state.value.fields.firstOrNull { it.id == id }?.let {
+            container.repository.rememberFieldValue(it.label, value)
+        }
+    }
+
+    /** 「+ 自定义内容」保存：新增 CUSTOM 字段（默认开启，可高亮/置顶） */
+    fun addWatermarkCustomField(label: String, value: String, highlight: Boolean, pinTop: Boolean) {
+        val finalLabel = label.trim().ifBlank { "自定义" }
+        val field = WatermarkField(
+            id = "c_${System.currentTimeMillis()}",
+            type = FieldType.CUSTOM,
+            label = finalLabel,
+            value = value,
+            enabled = true,
+            highlight = highlight,
+        )
+        container.repository.update { s ->
+            s.copy(fields = if (pinTop) listOf(field) + s.fields else s.fields + field)
+        }
+        container.repository.rememberFieldValue(finalLabel, value)
+    }
+
+    /** 「设置/另存为 → 另存为新水印」：当前完整状态存为用户模板并切换过去 */
+    fun saveWatermarkAsTemplate(name: String) {
+        container.repository.saveAsNewTemplate(name)
+    }
+
+    // ---------- 今日水印「水印样式设置」页（取消=回滚到进入前样式） ----------
+
+    private var wmStylePersistJob: Job? = null
+    private fun scheduleWmStylePersist() {
+        wmStylePersistJob?.cancel()
+        wmStylePersistJob = viewModelScope.launch {
+            delay(400)
+            container.repository.persistStateToDisk()
+        }
+    }
+
+    /** 整体透明度 10..100% */
+    fun setWatermarkOverallOpacity(v: Int) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(overallOpacity = v.coerceIn(10, 100)))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 背景不透明度 0..100（0=全透明） */
+    fun setWatermarkBgOpacity(v: Int) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(bgOpacity = v.coerceIn(0, 100)))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 调宽窄：水印块最大宽度比例 0.30..1.00 */
+    fun setWatermarkWidthRatio(v: Float) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(maxWidthRatio = v.coerceIn(0.3f, 1f)))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 调大小：相对模板默认字号的倍率 0.6..1.6（标题/正文字号同步缩放） */
+    fun setWatermarkSizeScale(k: Float) {
+        val state = container.repository.state.value
+        val tpl = com.engcamera.data.WatermarkTemplates.find(state.templateId)
+        val base = tpl?.snapshot?.style ?: tpl?.style ?: return
+        val kk = k.coerceIn(0.6f, 1.6f)
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(
+                titleFontSizeRatio = base.titleFontSizeRatio * kk,
+                bodyFontSizeRatio = base.bodyFontSizeRatio * kk,
+            ))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 文字色（标题+正文同步） */
+    fun setWatermarkTextColor(argb: Long) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(titleTextColor = argb, bodyTextColor = argb))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 主题色（accentColor） */
+    fun setWatermarkAccentColor(argb: Long) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(accentColor = argb))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 「取消」：恢复进入样式页前的样式快照 */
+    fun restoreWatermarkStyle(style: com.engcamera.data.WatermarkStyle) {
+        wmStylePersistJob?.cancel()
+        container.repository.update { s -> s.copy(style = style) }
+    }
 
     override fun reorderProjects(ids: List<String>) = container.repository.reorderProjects(ids)
 
@@ -1433,8 +1744,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     fun flipCamera() {
         val e = engine ?: return
         e.frontCamera = !e.frontCamera
-        e.selectLens(null)
-        _ui.update { it.copy(frontCamera = e.frontCamera) }
+        // 回后摄时显式选主摄（镜头角色判定依赖 selectedLensId，置 null 会落到 cameraIdList 首颗）
+        e.selectLens(if (e.frontCamera) null else e.mainLensId)
+        _ui.update { it.copy(frontCamera = e.frontCamera, lensMode = 0) }
         rebind?.invoke()
     }
 
@@ -1443,7 +1755,13 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val e = engine ?: return
         if (index !in e.backLenses.indices) return
         e.selectLens(e.backLenses[index].cameraId)
-        _ui.update { it.copy(lensIndex = index) }
+        val st = _ui.value
+        val mode = when {
+            st.wideLensIndex >= 0 && index == st.wideLensIndex -> 1
+            st.macroLensIndex >= 0 && index == st.macroLensIndex -> 2
+            else -> 0
+        }
+        _ui.update { it.copy(lensIndex = index, lensMode = mode) }
         rebind?.invoke()
     }
 

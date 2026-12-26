@@ -36,6 +36,10 @@ fun t(zh: String): String = I18n.t(zh)
 
 /** 英文词典（键=中文字面量）。由构建期脚本从 t() 调用点收集，逐条人工翻译维护 */
 private val EN_DICT: Map<String, String> = mapOf(
+    "广角" to "Wide",
+    "微距" to "Macro",
+    "当前设备不支持广角" to "Wide angle is not supported on this device",
+    "当前设备不支持微距" to "Macro is not supported on this device",
     "仅显示可访问的媒体" to "Limited access",
     "今天" to "Today",
     "保存位置" to "Folder",

@@ -780,7 +780,8 @@ object WatermarkRenderer {
         val label = line.label
         val base = FieldHighlight.paint(bodyPaint, line.field, style, w, line.value)
         val paint = if (line.coordinate) fitCoordinate(line.value, base, valueW) else base
-        val value = newLayout(line.value, paint, valueW)
+        // 原版实测：正文折行行距比单行行盒高约 0.005w（多行值第二行起生效）
+        val value = newLayout(line.value, paint, valueW, lineSpacingExtra = w * 0.005f)
         val natural = if (label.isNotBlank() && !isCjkLabel(label)) {
             val text = line.full
             newLayout(text, if (line.coordinate) fitCoordinate(text, base, naturalW) else base, naturalW)
@@ -793,23 +794,27 @@ object WatermarkRenderer {
         val style = state.style
         val w = canvasWidth.coerceAtLeast(1).toFloat()
         val blockW = (w * style.maxWidthRatio).toInt().coerceAtLeast(1)
-        // 实测（1920）：卡 1008、标题条 115、圆角 26、标题字 60、正文字 48、行距 86、左内边距 36
-        val barH = w * 0.0599f
+        // 实测（1272，对齐今日水印相机 3.0.520 真机预览）：卡 756（0.594）、标题条 89（0.070）、
+        // 圆角 16（0.0126）、标题字 53（横向压窄 0.89）、正文字 45.8（横向压窄 0.84）、
+        // 行距 13.8（0.0108）、左右内边距 23（0.0181）、标签列 206（0.162）、顶底内边距 5.2（0.0041）
+        val barH = w * 0.070f
         val corner = (w * style.cornerRatio).coerceAtLeast(1f)
-        val padL = w * 0.0188f
-        val padR = w * 0.0188f
-        val padV = w * 0.0104f
-        val labelCell = w * 0.131f
-        val rowGap = w * 0.0146f
+        val padL = w * 0.0181f
+        val padR = w * 0.0181f
+        val padV = w * 0.0041f
+        val labelCell = w * 0.162f
+        val rowGap = w * 0.0108f
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = style.titleTextColor.toInt()
-            textSize = w * 0.0323f
+            textSize = w * 0.042f
+            textScaleX = 0.91f
             typeface = TemplateFonts.title
         }
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = TemplateFonts.body
             color = style.bodyTextColor.toInt()
-            textSize = w * 0.026f
+            textSize = w * 0.036f
+            textScaleX = 0.84f
         }
         val enabled = state.fields.filter { it.enabled }
         val titleText = enabled.firstOrNull { it.isTitle }?.let { displayText(it, dynamic, style) } ?: ""
@@ -817,8 +822,10 @@ object WatermarkRenderer {
         // 品牌 logo（v0.6.16）：容器贴标题条最左，标题区=剩余宽度，居中（先换行再省略）
         val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile) else null
         val box = logoBoxSize(style, blockW, logo)
+        // 原版实测：圆点徽标存在时标题居中区让出圆点列（居中中心右移 0.00865w）
+        val dotInset = if (style.recDot && box <= 0f && hasBar) w * 0.0173f else 0f
         val titleW = if (box > 0f) (blockW - box - w * 0.006f).coerceAtLeast(blockW * 0.3f)
-        else blockW.toFloat()
+        else (blockW - dotInset)
         val title = if (hasBar) {
             newLayout(
                 titleText, titlePaint, titleW.toInt().coerceAtLeast(1),
@@ -854,13 +861,13 @@ object WatermarkRenderer {
                 drawLogoBox(canvas, box, actualBarH, logo)
             } else if (style.recDot) {
                 canvas.drawCircle(
-                    w * 0.0286f, actualBarH / 2f, w * 0.0078f,
+                    w * 0.0286f, actualBarH / 2f, w * 0.00865f,
                     Paint(Paint.ANTI_ALIAS_FLAG).apply { color = style.recDotColor.toInt() },
                 )
             }
             title?.let { tl ->
                 canvas.save()
-                canvas.translate(if (box > 0f) box + w * 0.006f else 0f, (actualBarH - tl.height) / 2f)
+                canvas.translate(if (box > 0f) box + w * 0.006f else dotInset, (actualBarH - tl.height) / 2f)
                 tl.draw(canvas)
                 canvas.restore()
             }

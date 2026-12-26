@@ -204,6 +204,9 @@ fun CameraScreen(
     val effective by vm.effectiveWatermark.collectAsState()
     // 原始水印状态（v226）：添加水印模式锁定纵向专用——不受量化重力角替换
     val rawWatermark by vm.watermark.collectAsState()
+    // 今日水印面板（Phase 2/3）：模板列表与工程组（团队水印）列表
+    val wmTemplates by vm.templates.collectAsState()
+    val projectGroups by vm.projects.collectAsState()
     val dynamic by vm.dynamic.collectAsState()
     val ui by vm.ui.collectAsState()
     // 每日更新检查结果：非空时设置入口带红点、设置页底部显示更新提示
@@ -420,6 +423,9 @@ fun CameraScreen(
         } else {
             var showSettings by remember { mutableStateOf(false) }
             var showProjectGroups by remember { mutableStateOf(false) }
+            // 今日水印风格水印面板 / 编辑水印面板（Phase 2/3）
+            var showWatermarkSheet by remember { mutableStateOf(false) }
+            var showEditWatermarkSheet by remember { mutableStateOf(false) }
             // ---------- 主页左右滑动（v0.6.55，用户需求 2026-12-04） ----------
             // 下半区（快门那一带的黑色 UI）往左滑 = 跟手拉出设置抽屉；往右滑 = 跟手
             // 拉出水印编辑器（从屏幕左缘滑入，不再是凭空闪现）。
@@ -1016,6 +1022,8 @@ fun CameraScreen(
             }
             val live = !ui.annotating && !ui.confirming
             val below = live && effective.photoFooter && !ui.videoMode && !ui.recording
+            // 今日水印风格主界面：普通待机态（含拍照/录像与录像中）启用，确认/标注/拼图/屏保沿用既有控件
+            val todayHome = live && !ui.confirming && !ui.annotating && !ui.collageMode && !ui.screenSaver
             CameraViewportLayout(
                 modifier = panelSwipes,
                 ratio = ui.frameRatio,
@@ -1023,6 +1031,16 @@ fun CameraScreen(
                 live = live && !below,
                 onBottomBarPositioned = { y -> bottomBarTop.floatValue = y.toFloat() },
                 topBar = {
+                    if (todayHome) {
+                        TodayTopBar(
+                            ui = ui,
+                            onMenu = { showSettings = true },
+                            onFlash = { vm.cycleFlash() },
+                            onVerify = { vm.showToast(I18n.t("照片验真功能暂未接入")) },
+                            onVip = { vm.showToast(I18n.t("VIP 会员功能暂未接入")) },
+                            onSwitchCamera = { vm.flipCamera() },
+                        )
+                    } else
                     // 顶部控制条：闪光灯左、设置右；图标角度随重力，位置不变
                     Box(
                         Modifier
@@ -1215,7 +1233,23 @@ fun CameraScreen(
                 },
                 controls = {
                     if (live) {
-                        PreviewControls(vm, ui, rot, collageSettings.columns, collageSettings.template, delayRemaining)
+                        if (todayHome) {
+                            TodayRightRail(
+                                ui = ui,
+                                vm = vm,
+                                onLocate = {
+                                    locationPermLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        ),
+                                    )
+                                },
+                            )
+                            if (delayRemaining > 0) DelayCountdownOverlay(delayRemaining)
+                        } else {
+                            PreviewControls(vm, ui, rot, collageSettings.columns, collageSettings.template, delayRemaining)
+                        }
                     }
                 },
                 hint = {
@@ -1241,7 +1275,33 @@ fun CameraScreen(
                     }
                 },
                 bottomBar = {
-                    BottomBar(
+                    if (todayHome) {
+                        TodayBottomBar(
+                            ui = ui,
+                            title = com.engcamera.data.WatermarkTemplates.find(effective.templateId)?.name
+                                ?: I18n.t("水印"),
+                            badgeCount = 0,
+                            videoActive = ui.videoMode,
+                            onOpenGallery = onOpenGallery,
+                            onWatermark = { showWatermarkSheet = true },
+                            onSync = { showProjectGroups = true },
+                            onVideo = { vm.setVideoMode(true) },
+                            onPhoto = { vm.setVideoMode(false) },
+                            onTaskFlow = { vm.showToast(I18n.t("拍照流功能暂未接入")) },
+                            onPuzzle = { vm.enterCollage() },
+                            onShutter = {
+                                if (ui.videoMode) {
+                                    if (ui.recording) {
+                                        vm.stopRecording()
+                                    } else {
+                                        triggerWithDelay { startRecordingWithPermission(true) }
+                                    }
+                                } else {
+                                    triggerWithDelay { vm.takePhoto() }
+                                }
+                            },
+                        )
+                    } else BottomBar(
                         rot, ui, vm, ::startRecordingWithPermission, onOpenGallery,
                         { showProjectGroups = true },
                         onPickAnnotateImage = launchAnnotatePicker,
@@ -1420,6 +1480,76 @@ fun CameraScreen(
                 dynamic = ui.confirmation?.dynamic ?: dynamic,
                 handler = vm,
                 onDismiss = { showProjectGroups = false },
+            )
+
+            // 今日水印风格：水印选择面板（团队水印 / 我的水印）＋ 编辑水印面板（Phase 2/3）
+            // 注：此处已在内层相机 Box 之外，todayHome / openEditorPanel 不可见，按同口径重算
+            val wmTodayHome = !ui.annotating && !ui.confirming && !ui.collageMode && !ui.screenSaver
+            val wmOpenFullEditor: () -> Unit = {
+                editorMounted = true
+                showEditor = true
+                swipeScope.launch { editorFraction.animateTo(0f, tween(200)) }
+            }
+            LaunchedEffect(wmTodayHome) {
+                if (!wmTodayHome) {
+                    showWatermarkSheet = false
+                    showEditWatermarkSheet = false
+                }
+            }
+            val wmCloseAllSheets: () -> Unit = {
+                showEditWatermarkSheet = false
+                showWatermarkSheet = false
+            }
+            TodayWatermarkSheet(
+                visible = showWatermarkSheet && wmTodayHome,
+                templates = wmTemplates,
+                currentTemplateId = effective.templateId,
+                projects = projectGroups,
+                onSelectTemplate = { vm.applyWatermarkTemplate(it) },
+                onSelectProject = { vm.selectProject(it) },
+                // 「编辑」不再关掉水印列表：编辑水印叠加在水印选择面板之上（返回/完成 回到列表）
+                onEdit = { showEditWatermarkSheet = true },
+                onShare = { vm.showToast(I18n.t("分享水印功能暂未接入")) },
+                onBrandClick = { vm.showToast(I18n.t("品牌图库暂未接入")) },
+                onClear = { vm.disableAllWatermarkFields() },
+                onFeatured = { vm.showToast(I18n.t("精选模板暂未接入")) },
+                onDismiss = wmCloseAllSheets,
+            )
+            // 今日水印风格「编辑水印」（操作逻辑对齐真机：就地字段编辑页 / 水印设置 / 水印样式设置）
+            TodayEditWatermarkSheet(
+                visible = showEditWatermarkSheet && wmTodayHome,
+                state = effective,
+                dynamic = dynamic,
+                onToggleField = { id, on -> vm.setWatermarkFieldEnabled(id, on) },
+                onSaveFieldEdit = { id, value, highlight, pinTop ->
+                    vm.updateWatermarkFieldEdit(id, value, highlight, pinTop)
+                },
+                onAddCustomField = { label, value, highlight, pinTop ->
+                    vm.addWatermarkCustomField(label, value, highlight, pinTop)
+                },
+                onToggleLogo = { vm.setWatermarkLogoEnabled(it) },
+                onOpenAdvanced = {
+                    wmCloseAllSheets()
+                    wmOpenFullEditor()
+                },
+                onSaveAsNew = { name ->
+                    vm.saveWatermarkAsTemplate(name)
+                    vm.showToast(I18n.t("已另存为新水印"))
+                },
+                onStyleOverallOpacity = { vm.setWatermarkOverallOpacity(it) },
+                onStyleBgOpacity = { vm.setWatermarkBgOpacity(it) },
+                onStyleWidthRatio = { vm.setWatermarkWidthRatio(it) },
+                onStyleSizeScale = { vm.setWatermarkSizeScale(it) },
+                onStyleTextColor = { vm.setWatermarkTextColor(it) },
+                onStyleAccentColor = { vm.setWatermarkAccentColor(it) },
+                onRestoreStyle = { vm.restoreWatermarkStyle(it) },
+                onSetTeam = {
+                    showEditWatermarkSheet = false
+                    showProjectGroups = true
+                },
+                onHelp = { vm.showToast(I18n.t("请到 GitHub 仓库提 Issue 反馈")) },
+                onBulkAdd = { vm.showToast(I18n.t("批量添加历史记录暂未接入，可在字段编辑页逐项输入")) },
+                onDismiss = { showEditWatermarkSheet = false },
             )
 
             // ---------- 拼图（v0.6.19，用户需求 2026-11-09） ----------
@@ -2947,6 +3077,9 @@ private fun PreviewArea(
                 // 的"不铺 app 界面"）：用户在取景时就该看到成片会是什么样——包括这层底纹。
                 // 它只画在取景画面区域内（本浮层 = 取景框），不会溢到快门/按钮等 app UI 上。
                 showFullScreenWatermark = true,
+                // 今日水印相机对齐（2026-12-26 用户）：原版实时取景不显示右下角防伪水印，
+                // 拍完照成片才有 → 取景器关掉右下角防伪码/品牌角标（成片烧录不受影响）
+                showBottomMarks = false,
                 // 图片水印（v0.6.63）：取景器里可点选/拖动/旋转缩放
                 imageInteraction = imageInteraction,
             )

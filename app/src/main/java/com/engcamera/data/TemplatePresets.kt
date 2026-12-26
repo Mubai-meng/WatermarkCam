@@ -119,8 +119,8 @@ object TemplatePresets {
             name = "今日·工程",
             style = style("TODAY_CARD") {
                 copy(
-                    maxWidthRatio = 0.525f,
-                    cornerRatio = 0.0135f,
+                    maxWidthRatio = 0.594f,
+                    cornerRatio = 0.0126f,
                     titleBgColor = 0xFF6697E4,
                     titleTextColor = 0xFFFFFFFF,
                     bodyBgColor = 0xFFFFFFFF,

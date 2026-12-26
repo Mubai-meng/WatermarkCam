@@ -612,12 +612,29 @@ class WatermarkRepository(private val context: Context) {
     /** 存量数据迁移：网页模板整体缩放默认 0.8 → 1.5（用户拍板 2026-10-14，默认太小）。
      *  仅恰好等于旧默认值时替换，用户手动调过的不动；替换后特征消失，幂等。 */
     /** 存量迁移：阴影透明度默认改 100%（用户拍板 2026-10-16）——恰好=旧默认 0.71 才替换，幂等 */
-    private fun migrateShadowAlpha(s: WatermarkState): WatermarkState =
-        if (s.style.shadowAlpha == 0.71f) {
+    private fun migrateShadowAlpha(s: WatermarkState): WatermarkState {
+        val st = if (s.style.shadowAlpha == 0.71f) {
             s.copy(style = s.style.copy(shadowAlpha = 1f))
         } else {
             s
         }
+        // 顺带执行「今日·工程」新版比例迁移（本函数在 state 与 projects 两条加载链都会执行）
+        return migrateTodayCard(st)
+    }
+
+    /**
+     * 存量数据迁移：今日·工程对齐原版 3.0.520 实测比例——
+     * 卡片宽 0.525→0.594、圆角 0.0135→0.0126（2026-12-26 用户截图对比）。
+     * 仅当值仍为旧默认时替换，用户手动调过的不动；替换后特征消失，幂等。
+     */
+    private fun migrateTodayCard(s: WatermarkState): WatermarkState {
+        if (s.templateId != "today_card") return s
+        val st = s.style
+        val newW = if (st.maxWidthRatio == 0.525f) 0.594f else st.maxWidthRatio
+        val newC = if (st.cornerRatio == 0.0135f) 0.0126f else st.cornerRatio
+        if (newW == st.maxWidthRatio && newC == st.cornerRatio) return s
+        return s.copy(style = st.copy(maxWidthRatio = newW, cornerRatio = newC))
+    }
 
     private fun migrateWebScale(s: WatermarkState): WatermarkState =
         if (s.style.webScale == 0.8f) {
@@ -1133,6 +1150,27 @@ class WatermarkRepository(private val context: Context) {
         )
         val text = json.encodeToString(export)
         return "${tpl.name}.json" to text
+    }
+
+    /**
+     * 另存为新水印（对齐今日水印相机「编辑水印 → 设置/另存为 → 另存为新水印」）：
+     * 把当前完整水印状态（字段值/样式/位置）存成一个用户模板并切换过去（快照模板）。
+     * 返回新模板 id；名称为空时用「自定义水印」。
+     */
+    fun saveAsNewTemplate(name: String): String {
+        val cur = _state.value
+        val finalName = name.trim().ifBlank { "自定义水印" }
+        val tpl = WatermarkTemplate(
+            id = "user_${System.currentTimeMillis()}",
+            name = finalName,
+            backend = TemplateBackend.NATIVE,
+            style = cur.style,
+            builtIn = false,
+            snapshot = cur,
+        )
+        addUserTemplate(tpl)
+        applyTemplate(tpl.id)
+        return tpl.id
     }
 
     fun reorderTemplates(ids: List<String>) {

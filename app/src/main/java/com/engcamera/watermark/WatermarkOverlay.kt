@@ -143,6 +143,13 @@ fun WatermarkOverlay(
      * 烧录侧不受此参数影响：drawOnCanvas 恒定先铺网格（照片底层）。
      */
     showFullScreenWatermark: Boolean = true,
+    /**
+     * 是否画右下角「防伪码 + 品牌角标」（默认画）。
+     * 对齐今日水印相机（2026-12-26 用户）：原版**实时取景器**里没有右下角防伪水印，
+     * 拍完照成片（确认页/相册里的照片）才有——实时取景调用处传 false。
+     * 成片烧录 drawOnCanvas 不受本参数影响（照常画）。
+     */
+    showBottomMarks: Boolean = true,
 ) {
     BoxWithConstraints(modifier = modifier) {
         val density = LocalDensity.current
@@ -755,17 +762,22 @@ fun WatermarkOverlay(
         }
         // 只显示与当前坐标匹配的码。预热未完成时不保留上一地点的图案。
         val visibleStamp = stamp?.takeIf { it == prepared }
-        val showMarks = state.marksEnabled && (state.antiFake || state.brandBadge)
+        val showMarks = showBottomMarks && state.marksEnabled && (state.antiFake || state.brandBadge)
         if ((showMarks || visibleStamp != null) && widthPx > 0 && heightPx > 0) {
             val badgeBmp = remember(showMarks, state.brandBadge, state.brandBadgeFile) {
                 if (showMarks && state.brandBadge) {
                     com.engcamera.util.BrandBadgeImage.current(state.brandBadgeFile)
                 } else null
             }
+            // 实时取景（showBottomMarks=false）不画右下角防伪/品牌角标，只保留导航码：
+            // 用 marksEnabled=false 的副本调 drawFrameMarks，drawBottomCorner 整段跳过
+            val marksState = remember(state, showBottomMarks) {
+                if (showBottomMarks) state else state.copy(marksEnabled = false)
+            }
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clipToBounds()) {
                 WatermarkRenderer.drawFrameMarks(
                     drawContext.canvas.nativeCanvas, size.width.roundToInt(), size.height.roundToInt(),
-                    state, com.engcamera.util.AntiCounterfeit.PLACEHOLDER, visibleStamp,
+                    marksState, com.engcamera.util.AntiCounterfeit.PLACEHOLDER, visibleStamp,
                     roll = gravityRollDeg, badge = badgeBmp,
                 )
             }

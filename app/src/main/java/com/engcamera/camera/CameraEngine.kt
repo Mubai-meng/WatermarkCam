@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.media.CamcorderProfile
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Log
 import android.util.Rational
 import android.util.Size
@@ -79,8 +80,21 @@ class CameraEngine(
         })
     }
 
-    /** 后置镜头（焦段切换用） */
-    data class BackLens(val cameraId: String, val label: String)
+    /**
+     * 后置镜头（焦段切换 / 广角 / 微距角色判定用）。
+     * [focal] 物理焦距 mm；[eqFocal] 35mm 等效焦距（物理焦距 × 43.27 / 传感器对角线，缺物理尺寸退回物理焦距）。
+     * [minFocusDiopter] 最近对焦距离（屈光度，越大能贴得越近；0 = 未知/定焦）。
+     * [zoomMin]/[zoomMax] 该镜头自身支持的变焦倍率范围（逻辑多摄主摄可为 0.6× 起）。
+     */
+    data class BackLens(
+        val cameraId: String,
+        val label: String,
+        val focal: Float = 0f,
+        val eqFocal: Float = 0f,
+        val minFocusDiopter: Float = 0f,
+        val zoomMin: Float = 1f,
+        val zoomMax: Float = 10f,
+    )
 
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
@@ -378,6 +392,15 @@ class CameraEngine(
 
     val backLenses = mutableListOf<BackLens>()
 
+    /** 主摄：cameraIdList 里第一个后摄（与 CameraX DEFAULT_BACK_CAMERA 一致；逻辑多摄自带超广角变焦端） */
+    var mainLensId: String? = null
+
+    /** 独立广角物理镜头（等效焦距 ≤ 主摄 0.82×）；主摄逻辑变焦已覆盖广角时作兜底 */
+    var wideLensId: String? = null
+
+    /** 微距镜头：非主摄里最近对焦距离明显更近（≥ 主摄 1.8 倍屈光度）的后摄（本机 = 超广角物理镜头，3.5cm） */
+    var macroLensId: String? = null
+
     /** null 表示使用 CameraX 默认后摄 */
     var selectedLensId: String? = null
     var frontCamera: Boolean = false
@@ -398,12 +421,33 @@ class CameraEngine(
         )
     }
 
-    /** 枚举后置镜头并标注焦段（0.5×/1×/2×...），默认选最接近 1× 的镜头；失败则降级单镜头 */
+    /** 主摄自身的变焦下限（<1 表示逻辑多摄自带超广角端） */
+    val mainZoomMin: Float
+        get() = backLenses.firstOrNull { it.cameraId == mainLensId }?.zoomMin ?: 1f
+
+    /**
+     * 枚举后置镜头并判定主摄 / 广角 / 微距角色。
+     *
+     * v0.6.79 修正：旧版把「焦距最短」的镜头当 1× 基准，本机（PLK110）于是把超广角物理镜头（id 4）
+     * 当默认主摄，逻辑多摄主摄（id 0，变焦 0.67×~20×）反被标成 2.4×，广角 / 微距都失效。
+     * 现在：主摄 = 第一个后摄；等价焦距用传感器物理尺寸换算（主摄 ≈ 24mm、超广角 ≈ 16mm）；
+     * 微距 = 最近对焦距离（屈光度）显著大于主摄的后摄。失败则降级单镜头（走默认后摄）。
+     */
     private fun enumerateBackLenses() {
         backLenses.clear()
+        mainLensId = null
+        wideLensId = null
+        macroLensId = null
         try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            data class Raw(val id: String, val focal: Float)
+            data class Raw(
+                val id: String,
+                val focal: Float,
+                val eqFocal: Float,
+                val minFocus: Float,
+                val zoomMin: Float,
+                val zoomMax: Float,
+            )
             val raws = cm.cameraIdList.mapNotNull { id ->
                 val chars = cm.getCameraCharacteristics(id)
                 if (chars.get(CameraCharacteristics.LENS_FACING) != CameraMetadata.LENS_FACING_BACK) {
@@ -411,34 +455,40 @@ class CameraEngine(
                 }
                 val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
                     ?.minOrNull() ?: return@mapNotNull null
-                Raw(id, focal)
-            }.sortedBy { it.focal }
-            if (raws.isEmpty()) return
-
-            val widest = raws.first().focal
-            val ratios = raws.map { it.focal / widest }
-            var bestIdx = 0
-            var bestDiff = Float.MAX_VALUE
-            ratios.forEachIndexed { i, r ->
-                val d = abs(r - 1f)
-                if (d < bestDiff) {
-                    bestDiff = d
-                    bestIdx = i
-                }
+                val eq = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.let { sz ->
+                    val diag = kotlin.math.hypot(sz.width.toDouble(), sz.height.toDouble()).toFloat()
+                    if (diag > 0f) focal * 43.2666f / diag else focal
+                } ?: focal
+                val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+                val zr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+                } else null
+                Raw(id, focal, eq, minFocus, zr?.lower ?: 1f, zr?.upper ?: 10f)
             }
-            // 标签去重（v0.6.21）：同一台设备上两个 camera id 焦距相同会得到完全一样的
-            // 「2.9×」，面板里无法区分（用户反馈"我的手机上有两个 2.9 倍"）。重复的追加
-            // 位次后缀：2.9× / 2.9×·2 / 2.9×·3
+            if (raws.isEmpty()) return
+            // 主摄 = 第一个后摄（cameraIdList 顺序；CameraX 默认后摄亦取第一颗）
+            val main = raws.first()
+            mainLensId = main.id
+            // 标签按相对主摄的等效焦距倍率：主摄 1×、超广角 0.7×、长焦 2.2× …
+            // 标签去重（v0.6.21）：重复倍率的追加位次后缀 1×·2 / 1×·3
             val usedLabels = mutableMapOf<String, Int>()
-            raws.forEachIndexed { i, raw ->
-                val ratio = (ratios[i] * 10).toInt() / 10f
-                val base = if (ratio % 1f == 0f) "${ratio.toInt()}×" else "${ratio}×"
+            raws.sortedBy { it.eqFocal }.forEach { r ->
+                val ratio = (r.eqFocal / main.eqFocal * 10f).roundToInt() / 10f
+                val base = if (ratio == ratio.toInt().toFloat()) "${ratio.toInt()}×" else "${ratio}×"
                 val nth = (usedLabels[base] ?: 0) + 1
                 usedLabels[base] = nth
                 val label = if (nth == 1) base else "$base·$nth"
-                backLenses += BackLens(raw.id, label)
+                backLenses += BackLens(r.id, label, r.focal, r.eqFocal, r.minFocus, r.zoomMin, r.zoomMax)
             }
-            selectedLensId = raws[bestIdx].id
+            // 独立广角：明显广于主摄（≤ 0.82×）的另一颗后摄，取最广那颗
+            wideLensId = raws.filter { it.id != main.id && it.eqFocal <= main.eqFocal * 0.82f }
+                .minByOrNull { it.eqFocal }?.id
+            // 微距：最近对焦距离（屈光度）至少为主摄 1.8 倍的非主摄后摄，取能贴得最近的那颗
+            macroLensId = if (main.minFocus > 0f) {
+                raws.filter { it.id != main.id && it.minFocus >= main.minFocus * 1.8f }
+                    .maxByOrNull { it.minFocus }?.id
+            } else null
+            selectedLensId = main.id
         } catch (t: Throwable) {
             Log.w(TAG, "enumerateBackLenses failed", t)
             // 枚举失败：不显示焦段按钮，走默认后摄
