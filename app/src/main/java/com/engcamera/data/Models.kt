@@ -7,6 +7,17 @@ import kotlinx.serialization.Serializable
 /** 应用主题模式：跟随系统 / 日间 / 夜间（设置抽屉切换，DataStore 持久化） */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/**
+ * 右下角官方水印样式（v0.6.88，对齐今日水印相机设置「右下角官方水印」）：
+ * - [OFF_PERSONAL] 不显示（个人拍照）
+ * - [OFF_TEAM] 不显示（团队拍照）
+ * - [TODAY] 显示官方水印（工程水印 / 相机真实可验）+ 照片防伪码
+ *
+ * 实际是否显示仍以当前工程 WatermarkState 的 marksEnabled / brandBadge / antiFake 为准；
+ * 这里保存「关闭时选的是哪一种不显示」，用于设置页回显与持久化。
+ */
+enum class OfficialWatermarkStyle { OFF_PERSONAL, OFF_TEAM, TODAY }
+
 /** 水印字段类型 */
 @Serializable
 enum class FieldType {

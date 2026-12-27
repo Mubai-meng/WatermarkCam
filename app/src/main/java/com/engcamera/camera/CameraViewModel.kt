@@ -719,6 +719,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                 "${it.cameraId}[${it.label} eq=${"%.1f".format(it.eqFocal)} mf=${"%.1f".format(it.minFocusDiopter)} z=${it.zoomMin}-${it.zoomMax}]"
             } + " | main=${e.mainLensId} wide=${e.wideLensId} macro=${e.macroLensId}",
         )
+        // 拍照防抖 / 电子屏拍摄优化（v0.6.88）：新引擎先同步持久化设置，随后的 setFlashMode
+        // 会统一把夜景场景模式 + 防抖 + 电子屏参数下发到 Camera2（applyCaptureTuning）
+        e.setPhotoStabilization(container.repository.photoStabilization.value)
+        e.setScreenOptimize(container.repository.screenOptimize.value)
         setFlashMode(_ui.value.flashIndex)
         applyStartupZoom(e)
     }
@@ -1279,6 +1283,46 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     }
 
     fun setSaveOriginal(value: Boolean) = container.repository.setSaveOriginal(value)
+
+    // ---------- 今日水印同款拍摄设置（v0.6.88） ----------
+    /** 拍照防抖：同步给引擎（OIS/电子防抖采集参数） */
+    val photoStabilization: StateFlow<Boolean> = container.repository.photoStabilization
+
+    fun setPhotoStabilization(value: Boolean) {
+        container.repository.setPhotoStabilization(value)
+        engine?.setPhotoStabilization(value)
+    }
+
+    /** 电子屏拍摄优化：同步给引擎（50Hz 抗闪烁 + 关闭边缘锐化），成片另有轻微低通 */
+    val screenOptimize: StateFlow<Boolean> = container.repository.screenOptimize
+
+    fun setScreenOptimize(value: Boolean) {
+        container.repository.setScreenOptimize(value)
+        engine?.setScreenOptimize(value)
+    }
+
+    /** 声控拍照：监听逻辑在 CameraScreen（需麦克风权限与页面生命周期） */
+    val voiceShutter: StateFlow<Boolean> = container.repository.voiceShutter
+
+    fun setVoiceShutter(value: Boolean) = container.repository.setVoiceShutter(value)
+
+    /** 长按拍视频：拍照模式下长按快门快速录像 */
+    val longPressVideo: StateFlow<Boolean> = container.repository.longPressVideo
+
+    fun setLongPressVideo(value: Boolean) = container.repository.setLongPressVideo(value)
+
+    /** 拍摄时刷新定位：按快门时补一次高精度取点 */
+    val refreshLocationOnShoot: StateFlow<Boolean> = container.repository.refreshLocationOnShoot
+
+    fun setRefreshLocationOnShoot(value: Boolean) =
+        container.repository.setRefreshLocationOnShoot(value)
+
+    /** 右下角官方水印样式（今日水印 / 不显示个人 / 不显示团队） */
+    val officialWatermarkStyle: StateFlow<com.engcamera.data.OfficialWatermarkStyle> =
+        container.repository.officialWatermarkStyle
+
+    fun setOfficialWatermarkStyle(style: com.engcamera.data.OfficialWatermarkStyle) =
+        container.repository.setOfficialWatermarkStyle(style)
 
     fun setFollowGravity(enabled: Boolean) =
         container.repository.update { it.copy(followGravity = enabled) }
@@ -1928,8 +1972,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             return
         }
         _ui.update { it.copy(capturing = true) }
-        // 普通模式补一次高精度取点。自动导航模式已有持续请求，无须等待定位再拍照。
-        locationSource.requestFreshFix()
+        // 普通模式补一次高精度取点（v0.6.88 起受「拍摄时刷新定位」开关控制）。
+        // 自动导航模式已有持续请求，无须等待定位再拍照。
+        if (container.repository.refreshLocationOnShoot.value) locationSource.requestFreshFix()
         playShutterIfNeeded()
         val captureRoll = quantizedRoll.value
         val frameRotation = frameRotationFor(captureRoll)
@@ -1941,6 +1986,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val nightEnhance = e.nightSoftwareActive
         // 美颜与滤镜（v0.6.85）：按快门瞬间的设置定格，之后改面板不影响这张
         val beauty = container.repository.beautySettings.value.clamped()
+        // 电子屏拍摄优化（v0.6.88）：按快门瞬间的设置定格，成片做轻微低通削弱摩尔纹
+        val screenOptimize = container.repository.screenOptimize.value
         val file = File(context.cacheDir, "photo_${System.currentTimeMillis()}.jpg")
         e.takePhoto(file) { ok ->
             if (!ok) {
@@ -1962,6 +2009,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                     runCatching {
                         val upright = decodeUpright(
                             file, mirror = mirror, nightEnhance = nightEnhance, beauty = beauty,
+                            screenOptimize = screenOptimize,
                         )
                         confirmTempFile = file
                         // 按下快门定格：水印状态/时间/位置冻结（用户拍板 2026-10-16），
@@ -1990,7 +2038,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             _ui.update { it.copy(shutterTick = it.shutterTick + 1) }
             viewModelScope.launch(Dispatchers.IO) {
                 try {
-                    burnAndSave(file, frameRotation, mirror, capturedState, capturedValues, nightEnhance, beauty)
+                    burnAndSave(
+                        file, frameRotation, mirror, capturedState, capturedValues, nightEnhance, beauty,
+                        screenOptimize,
+                    )
                     withContext(Dispatchers.Main.immediate) { container.repository.onPhotoSaved(captureProject, capturedState) }
                     _ui.update { it.copy(capturing = false) }
                     _mediaVersion.value += 1
@@ -2015,6 +2066,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         mirror: Boolean = false,
         nightEnhance: Boolean = false,
         beauty: BeautySettings = BeautySettings(),
+        screenOptimize: Boolean = false,
     ): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
@@ -2044,11 +2096,20 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             if (adjusted !== styled) styled.recycle()
             styled = adjusted
         }
-        if (!nightEnhance) return styled
-        // 夜景算法兜底（v0.6.82）：伽马抬升暗部 + 轻微饱和度补偿；失败原样返回
-        val enhanced = NightEnhancer.enhance(styled)
-        if (enhanced !== styled) styled.recycle()
-        return enhanced
+        if (!nightEnhance && !screenOptimize) return styled
+        if (nightEnhance) {
+            // 夜景算法兜底（v0.6.82）：伽马抬升暗部 + 轻微饱和度补偿；失败原样返回
+            val enhanced = NightEnhancer.enhance(styled)
+            if (enhanced !== styled) styled.recycle()
+            styled = enhanced
+        }
+        if (screenOptimize) {
+            // 电子屏拍摄优化（v0.6.88）：轻微 3×3 低通削弱屏幕摩尔纹/彩条；失败原样返回
+            val optimized = ScreenOptimizer.optimize(styled)
+            if (optimized !== styled) styled.recycle()
+            styled = optimized
+        }
+        return styled
     }
 
     // ---------- 拍照后确认：标注与保存 ----------
@@ -2367,8 +2428,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         capturedValues: DynamicValues,
         nightEnhance: Boolean = false,
         beauty: BeautySettings = BeautySettings(),
+        screenOptimize: Boolean = false,
     ) {
-        val upright = decodeUpright(tempFile, mirror = mirror, nightEnhance = nightEnhance, beauty = beauty)
+        val upright = decodeUpright(
+            tempFile, mirror = mirror, nightEnhance = nightEnhance, beauty = beauty,
+            screenOptimize = screenOptimize,
+        )
         // 水印全关时成片=原图：只保存一张（即使"保存原图"开着也不重复存两张）；
         // 但防伪码或品牌角标开着时仍须走烧录路径（右下角要印东西）。
         // v0.6.63：图片水印也是水印——只剩图片字段时同样必须烧录

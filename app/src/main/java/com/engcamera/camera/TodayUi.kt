@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +52,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -832,8 +839,15 @@ internal fun TodayShutterRow(
     onWatermark: () -> Unit,
     shutterEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    // 长按拍视频（v0.6.88）：为 null 时快门只响应点按
+    onLongPressShutter: (() -> Unit)? = null,
+    onShutterRelease: () -> Unit = {},
 ) {
     val tc = todayColors()
+    val latestShutter by rememberUpdatedState(onShutter)
+    val latestLongPress by rememberUpdatedState(onLongPressShutter)
+    val latestRelease by rememberUpdatedState(onShutterRelease)
+    val latestEnabled by rememberUpdatedState(shutterEnabled)
     Box(
         modifier
             .fillMaxWidth()
@@ -876,7 +890,18 @@ internal fun TodayShutterRow(
                 .clip(CircleShape)
                 .background(tc.shutterDisc)
                 .border(7.dp, tc.shutterRing, CircleShape)
-                .clickable(enabled = shutterEnabled, onClick = onShutter),
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { if (latestEnabled) latestShutter() },
+                        onLongPress = {
+                            if (latestEnabled) latestLongPress?.invoke()
+                        },
+                        onPress = {
+                            tryAwaitRelease()
+                            latestRelease()
+                        },
+                    )
+                },
             contentAlignment = Alignment.Center,
         ) {
             // 录像模式：中心红点
@@ -1015,8 +1040,13 @@ internal fun TodayBottomBar(
     onPuzzle: () -> Unit,
     onShutter: () -> Unit,
     modifier: Modifier = Modifier,
+    // 长按拍视频（v0.6.88）：拍照模式下长按快门快速录像，松手停止
+    longPressVideoEnabled: Boolean = false,
+    onQuickRecordStart: () -> Unit = {},
+    onQuickRecordStop: () -> Unit = {},
 ) {
     val tc = todayColors()
+    var quickRecording by remember { mutableStateOf(false) }
     Column(
         modifier
             .fillMaxWidth()
@@ -1037,6 +1067,23 @@ internal fun TodayBottomBar(
             onShutter = onShutter,
             onWatermark = onWatermark,
             shutterEnabled = !ui.capturing,
+            // 拍照模式且开关开启时才响应长按；录像模式下长按无操作
+            onLongPressShutter = if (longPressVideoEnabled) {
+                {
+                    if (!ui.videoMode && !ui.recording && !ui.capturing) {
+                        quickRecording = true
+                        onQuickRecordStart()
+                    }
+                }
+            } else {
+                null
+            },
+            onShutterRelease = {
+                if (quickRecording) {
+                    quickRecording = false
+                    onQuickRecordStop()
+                }
+            },
         )
         TodayBottomTabs(
             selected = if (videoActive) "video" else "photo",

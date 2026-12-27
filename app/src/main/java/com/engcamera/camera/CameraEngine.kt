@@ -12,7 +12,9 @@ import android.os.Build
 import android.util.Log
 import android.util.Rational
 import android.util.Size
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -622,6 +624,8 @@ class CameraEngine(
         camera = cameraStreamPlans(ratio, videoMode, scan).firstNotNullOfOrNull(::attempt)
         lastBindKey = if (camera != null) bindKey else null
         observeZoom()
+        // 新相机会话不会继承上一会话的 CaptureRequestOptions，绑定后重发防抖/电子屏优化参数
+        if (camera != null) applyCaptureTuning()
         return camera != null
     }
 
@@ -632,6 +636,99 @@ class CameraEngine(
     @Volatile
     var nightSoftwareActive: Boolean = false
         private set
+
+    // ---------- 拍照防抖 / 电子屏拍摄优化（v0.6.88，对齐今日水印相机） ----------
+    /** 拍照防抖：优先开启 OIS 光学防抖；设备没有 OIS 时退回电子防抖（视频 stabilization 模式）。 */
+    @Volatile
+    var photoStabilization: Boolean = false
+        private set
+
+    /** 电子屏拍摄优化：锁定 50Hz 抗闪烁、关闭边缘锐化；成片侧另有轻量低通（ScreenOptimizer）。 */
+    @Volatile
+    var screenOptimize: Boolean = false
+        private set
+
+    /** 夜景场景模式是否已下发（CONTROL_SCENE_MODE_NIGHT）；与防抖/电子屏参数统一在 [applyCaptureTuning] 下发。 */
+    private var nightSceneActive: Boolean = false
+
+    fun setPhotoStabilization(enabled: Boolean) {
+        if (photoStabilization == enabled) return
+        photoStabilization = enabled
+        applyCaptureTuning()
+    }
+
+    fun setScreenOptimize(enabled: Boolean) {
+        if (screenOptimize == enabled) return
+        screenOptimize = enabled
+        applyCaptureTuning()
+    }
+
+    /**
+     * 统一把拍摄参数下发给 Camera2 互通层（setCaptureRequestOptions 整组替换，
+     * 因此夜景场景模式 / 防抖 / 电子屏优化的开关都在这里一次合成，避免互相清掉）：
+     * - 夜景兜底：CONTROL_SCENE_MODE = NIGHT / DISABLED
+     * - 拍照防抖：OIS ON（支持时）；不支持 OIS 则 CONTROL_VIDEO_STABILIZATION_MODE ON
+     * - 电子屏优化：CONTROL_AE_ANTIBANDING_MODE 50Hz（不支持时 AUTO）+ EDGE_MODE OFF
+     */
+    private fun applyCaptureTuning() {
+        val cam = camera ?: return
+        runCatching {
+            val chars = runCatching { Camera2CameraInfo.from(cam.cameraInfo) }.getOrNull()
+            val builder = CaptureRequestOptions.Builder()
+            if (chars != null) {
+                if (supportsNightScene()) {
+                    builder.setCaptureRequestOption(
+                        CaptureRequest.CONTROL_SCENE_MODE,
+                        if (nightSceneActive) CaptureRequest.CONTROL_SCENE_MODE_NIGHT
+                        else CaptureRequest.CONTROL_SCENE_MODE_DISABLED,
+                    )
+                }
+                if (photoStabilization) {
+                    val oisModes = chars.getCameraCharacteristic(
+                        CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION,
+                    )
+                    if (oisModes?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) {
+                        builder.setCaptureRequestOption(
+                            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,
+                        )
+                    } else {
+                        val vsModes = chars.getCameraCharacteristic(
+                            CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
+                        )
+                        if (vsModes?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) {
+                            builder.setCaptureRequestOption(
+                                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON,
+                            )
+                        }
+                    }
+                }
+                if (screenOptimize) {
+                    val abModes = chars.getCameraCharacteristic(
+                        CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
+                    )
+                    val ab = when {
+                        abModes?.contains(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ) == true ->
+                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
+                        abModes?.contains(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO) == true ->
+                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                        else -> null
+                    }
+                    if (ab != null) {
+                        builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, ab)
+                    }
+                    val edgeModes = chars.getCameraCharacteristic(
+                        CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
+                    )
+                    if (edgeModes?.contains(CaptureRequest.EDGE_MODE_OFF) == true) {
+                        builder.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
+                    }
+                }
+            }
+            Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(builder.build())
+        }.onFailure { Log.w(TAG, "applyCaptureTuning failed", it) }
+    }
 
     /**
      * 闪光灯档位：0 关闭 / 1 自动 / 2 打开 / 3 常亮 / 4 夜景。
@@ -655,8 +752,9 @@ class CameraEngine(
         if (lowLightSupported) {
             runCatching { control?.enableLowLightBoostAsync(night) }
         }
-        if (supportsNightScene()) applySceneNight(night && !lowLightSupported)
+        nightSceneActive = night && !lowLightSupported && supportsNightScene()
         nightSoftwareActive = night && !lowLightSupported
+        applyCaptureTuning()
     }
 
     /** 设备申报的场景模式里是否有 NIGHT（低光增强不可用时的第二级兜底） */
@@ -667,21 +765,6 @@ class CameraEngine(
             ?: return@runCatching false
         modes.contains(CaptureRequest.CONTROL_SCENE_MODE_NIGHT)
     }.getOrDefault(false)
-
-    private fun applySceneNight(enabled: Boolean) {
-        val cam = camera ?: return
-        runCatching {
-            val options = androidx.camera.camera2.interop.CaptureRequestOptions.Builder()
-                .setCaptureRequestOption(
-                    CaptureRequest.CONTROL_SCENE_MODE,
-                    if (enabled) CaptureRequest.CONTROL_SCENE_MODE_NIGHT
-                    else CaptureRequest.CONTROL_SCENE_MODE_DISABLED,
-                )
-                .build()
-            androidx.camera.camera2.interop.Camera2CameraControl.from(cam.cameraControl)
-                .addCaptureRequestOptions(options)
-        }
-    }
 
     /**
      * 点击对焦测光：x/y 为预览控件内像素坐标，经 meteringPointFactory 换算成

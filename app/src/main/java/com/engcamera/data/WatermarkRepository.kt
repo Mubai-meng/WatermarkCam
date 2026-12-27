@@ -38,6 +38,14 @@ class WatermarkRepository(private val context: Context) {
     private val columnsKey = intPreferencesKey("gallery_columns_v2") // v2：默认 4 列，弃用旧的 3 列默认
     private val historyKey = stringPreferencesKey("field_history")
     private val saveOriginalKey = booleanPreferencesKey("save_original")
+    // v0.6.88 对齐今日水印相机的拍摄设置：拍照防抖 / 电子屏拍摄优化 / 声控拍照 /
+    // 长按拍视频 / 拍摄时刷新定位 / 右下角官方水印样式
+    private val photoStabilizationKey = booleanPreferencesKey("photo_stabilization")
+    private val screenOptimizeKey = booleanPreferencesKey("screen_shoot_optimize")
+    private val voiceShutterKey = booleanPreferencesKey("voice_shutter")
+    private val longPressVideoKey = booleanPreferencesKey("long_press_video")
+    private val refreshLocationOnShootKey = booleanPreferencesKey("refresh_location_on_shoot")
+    private val officialWatermarkStyleKey = stringPreferencesKey("official_watermark_style")
     private val projectsKey = stringPreferencesKey("projects_v1")
     private val shutterSoundKey = booleanPreferencesKey("shutter_sound")
     private val volumeShutterKey = booleanPreferencesKey("volume_shutter")
@@ -102,6 +110,30 @@ class WatermarkRepository(private val context: Context) {
     /** 保存原图原视频：开启后拍照/录像同时保存无水印原片与水印成片（默认关） */
     private val _saveOriginal = MutableStateFlow(false)
     val saveOriginal: StateFlow<Boolean> = _saveOriginal.asStateFlow()
+
+    /** 拍照防抖（v0.6.88）：开启后拍照优先请求 OIS 光学防抖 / 录像电子防抖。 */
+    private val _photoStabilization = MutableStateFlow(true)
+    val photoStabilization: StateFlow<Boolean> = _photoStabilization.asStateFlow()
+
+    /** 电子屏拍摄优化（v0.6.88）：锁定 50Hz 抗闪烁、关闭边缘锐化并在成片做轻微低通，削弱屏幕摩尔纹。 */
+    private val _screenOptimize = MutableStateFlow(false)
+    val screenOptimize: StateFlow<Boolean> = _screenOptimize.asStateFlow()
+
+    /** 声控拍照（v0.6.88）：开启后识别「拍照 / 茄子」等口令触发快门。 */
+    private val _voiceShutter = MutableStateFlow(false)
+    val voiceShutter: StateFlow<Boolean> = _voiceShutter.asStateFlow()
+
+    /** 长按拍视频（v0.6.88）：拍照模式下长按快门快速录像（默认开，保持原有交互）。 */
+    private val _longPressVideo = MutableStateFlow(true)
+    val longPressVideo: StateFlow<Boolean> = _longPressVideo.asStateFlow()
+
+    /** 拍摄时刷新定位（v0.6.88）：按快门时补一次高精度取点（默认开，保持原有行为）。 */
+    private val _refreshLocationOnShoot = MutableStateFlow(true)
+    val refreshLocationOnShoot: StateFlow<Boolean> = _refreshLocationOnShoot.asStateFlow()
+
+    /** 右下角官方水印样式（v0.6.88）：当前工程关闭右下角标记时记住选的是个人 / 团队不显示。 */
+    private val _officialWatermarkStyle = MutableStateFlow(OfficialWatermarkStyle.TODAY)
+    val officialWatermarkStyle: StateFlow<OfficialWatermarkStyle> = _officialWatermarkStyle.asStateFlow()
 
     /** 新建工程标题联动：新建工程组输入的工程名自动写入该工程水印标题（默认开） */
     private val _createTitleFromName = MutableStateFlow(true)
@@ -364,6 +396,15 @@ class WatermarkRepository(private val context: Context) {
             val cols = context.appDataStore.data.first()[columnsKey] ?: 4
             _galleryColumns.value = cols.coerceIn(3, 6)
             _saveOriginal.value = context.appDataStore.data.first()[saveOriginalKey] ?: false
+            _photoStabilization.value = context.appDataStore.data.first()[photoStabilizationKey] ?: true
+            _screenOptimize.value = context.appDataStore.data.first()[screenOptimizeKey] ?: false
+            _voiceShutter.value = context.appDataStore.data.first()[voiceShutterKey] ?: false
+            _longPressVideo.value = context.appDataStore.data.first()[longPressVideoKey] ?: true
+            _refreshLocationOnShoot.value =
+                context.appDataStore.data.first()[refreshLocationOnShootKey] ?: true
+            _officialWatermarkStyle.value = context.appDataStore.data.first()[officialWatermarkStyleKey]
+                ?.let { runCatching { OfficialWatermarkStyle.valueOf(it) }.getOrNull() }
+                ?: OfficialWatermarkStyle.TODAY
             _createTitleFromName.value = context.appDataStore.data.first()[createTitleFromNameKey] ?: true
             _editorBackdrop.value = context.appDataStore.data.first()[editorBackdropKey] ?: true
             _photoConfirm.value = context.appDataStore.data.first()[photoConfirmKey] ?: true
@@ -1428,6 +1469,59 @@ class WatermarkRepository(private val context: Context) {
         _saveOriginal.value = value
         scope.launch {
             context.appDataStore.edit { it[saveOriginalKey] = value }
+        }
+    }
+
+    fun setPhotoStabilization(value: Boolean) {
+        _photoStabilization.value = value
+        scope.launch { context.appDataStore.edit { it[photoStabilizationKey] = value } }
+    }
+
+    fun setScreenOptimize(value: Boolean) {
+        _screenOptimize.value = value
+        scope.launch { context.appDataStore.edit { it[screenOptimizeKey] = value } }
+    }
+
+    fun setVoiceShutter(value: Boolean) {
+        _voiceShutter.value = value
+        scope.launch { context.appDataStore.edit { it[voiceShutterKey] = value } }
+    }
+
+    fun setLongPressVideo(value: Boolean) {
+        _longPressVideo.value = value
+        scope.launch { context.appDataStore.edit { it[longPressVideoKey] = value } }
+    }
+
+    fun setRefreshLocationOnShoot(value: Boolean) {
+        _refreshLocationOnShoot.value = value
+        scope.launch { context.appDataStore.edit { it[refreshLocationOnShootKey] = value } }
+    }
+
+    /**
+     * 右下角官方水印样式（v0.6.88）：与当前工程 WatermarkState 的右下角标记联动。
+     * - TODAY：打开总开关、品牌角标与防伪码，恢复官方默认角标（清除自定义角标图片/文字）；
+     * - OFF_PERSONAL / OFF_TEAM：关闭右下角标记总开关（防伪码与角标都不显示），并记住关闭样式。
+     *
+     * 编辑器中单独关掉右下角标记时，官方水印页仍按当前工程的 marksEnabled 回显为「不显示」。
+     */
+    fun setOfficialWatermarkStyle(style: OfficialWatermarkStyle) {
+        _officialWatermarkStyle.value = style
+        scope.launch { context.appDataStore.edit { it[officialWatermarkStyleKey] = style.name } }
+        when (style) {
+            OfficialWatermarkStyle.TODAY -> update {
+                it.copy(
+                    marksEnabled = true,
+                    antiFake = true,
+                    brandBadge = true,
+                    brandBadgeFile = "",
+                    brandBadgeLine1 = "",
+                    brandBadgeLine2 = "",
+                    brandBadgePill = "",
+                )
+            }
+            OfficialWatermarkStyle.OFF_PERSONAL, OfficialWatermarkStyle.OFF_TEAM -> update {
+                it.copy(marksEnabled = false)
+            }
         }
     }
 

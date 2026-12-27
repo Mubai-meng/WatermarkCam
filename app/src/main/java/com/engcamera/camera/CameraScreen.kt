@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
@@ -165,6 +166,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.engcamera.data.FrameRatio
+import com.engcamera.data.OfficialWatermarkStyle
 import com.engcamera.data.ThemeMode
 import com.engcamera.ui.theme.ChromeAmber
 import com.engcamera.ui.theme.ChromeBadge
@@ -293,6 +295,49 @@ fun CameraScreen(
     ) { granted ->
         vm.startRecording(withAudio = granted, quick = pendingQuickRecord)
         pendingQuickRecord = false
+    }
+    // 声控拍照（v0.6.88）：开启前检查语音识别可用性与麦克风权限
+    val voicePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            vm.setVoiceShutter(true)
+            android.widget.Toast.makeText(
+                context,
+                I18n.t("声控拍照已开启，说「拍照」或「茄子」"),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        } else {
+            vm.setVoiceShutter(false)
+            android.widget.Toast.makeText(
+                context,
+                I18n.t("未授予麦克风权限，无法使用声控拍照"),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val onToggleVoiceShutter: (Boolean) -> Unit = { enable ->
+        when {
+            !enable -> vm.setVoiceShutter(false)
+            !VoiceShutter.isAvailable(context) -> {
+                vm.setVoiceShutter(false)
+                android.widget.Toast.makeText(
+                    context,
+                    I18n.t("当前设备不支持语音识别，无法使用声控拍照"),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED -> {
+                vm.setVoiceShutter(true)
+                android.widget.Toast.makeText(
+                    context,
+                    I18n.t("声控拍照已开启，说「拍照」或「茄子」"),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+            else -> voicePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     // 添加水印模式的选择器（系统照片选择器，支持多选；v0.6.49 起照片+视频都收）
@@ -546,6 +591,8 @@ fun CameraScreen(
             // 取景辅助（v0.6.48，用户需求 2026-11-27）：构图线 / 水平仪，默认关、带记忆
             val gridLines by vm.gridLines.collectAsState()
             val levelGauge by vm.levelGauge.collectAsState()
+            // 长按拍视频（v0.6.88）：拍照模式下长按快门快速录像
+            val longPressVideo by vm.longPressVideo.collectAsState()
             // 水平仪角度：**不要**用 by 解构——那会在组合里读值，每 0.2° 都重组相机页。
             // 只把 State 对象传下去，由 Canvas 的绘制 lambda 读取：读取发生在绘制阶段，
             // 传感器更新只触发重绘
@@ -598,6 +645,31 @@ fun CameraScreen(
                     else -> action()
                 }
             }
+
+            // ---------- 声控拍照（v0.6.88，对齐今日水印相机） ----------
+            // 仅在拍照取景页、开启设置且有麦克风权限时持续监听；进入录像/确认/标注/拼图/
+            // 屏保或打开设置抽屉/编辑器/面板时自动暂停，避免误触发与无谓占用麦克风。
+            val voiceOn by vm.voiceShutter.collectAsState()
+            val voiceListening = cameraGranted && voiceOn &&
+                !ui.videoMode && !ui.confirming && !ui.annotating && !ui.collageMode &&
+                !ui.screenSaver && !ui.recording && !showSettings && !showEditor &&
+                !showWatermarkSheet && !showEditWatermarkSheet && !showBeautyPanel &&
+                !showPlacePicker && !showFlashMenu && !showProjectGroups &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            val voiceTriggerRef = rememberUpdatedState(triggerWithDelay)
+            DisposableEffect(voiceListening) {
+                var controller: VoiceShutter? = null
+                if (voiceListening) {
+                    val c = VoiceShutter(context) {
+                        voiceTriggerRef.value { vm.takePhoto() }
+                    }
+                    controller = c
+                    c.start()
+                }
+                onDispose { controller?.stop() }
+            }
+
             // 离开相机页：scope 随组合销毁自动取消，倒计时不会在别处触发。
             // 模式/入口变化（进确认页、添加水印、拼图、屏保）也作废倒计时，
             // 否则会在一张不相干的界面上突然触发拍摄
@@ -1320,6 +1392,10 @@ fun CameraScreen(
                             onPhoto = { vm.setVideoMode(false) },
                             onTaskFlow = { vm.showToast(I18n.t("拍照流功能暂未接入")) },
                             onPuzzle = { vm.enterCollage() },
+                            // 长按拍视频（v0.6.88）：拍照模式下长按快门快速录像，松手停止
+                            longPressVideoEnabled = longPressVideo,
+                            onQuickRecordStart = { triggerWithDelay { startRecordingWithPermission(true) } },
+                            onQuickRecordStop = { vm.stopRecording() },
                             onShutter = {
                                 if (ui.videoMode) {
                                     if (ui.recording) {
@@ -1344,6 +1420,7 @@ fun CameraScreen(
                         onDelayableShutter = triggerWithDelay,
                         delayProgress = { delayProgress.floatValue },
                         delayRunning = delayRemaining > 0,
+                        longPressVideo = longPressVideo,
                         onAddFromGallery = {
                             // 先 Toast 说明用途，再跳系统照片选择器（用户需求 2026-11-15）。
                             // 直接弹系统 Toast 而不是走 ui.toast：走状态的话组合会在
@@ -1724,6 +1801,8 @@ fun CameraScreen(
                     showSettings = false
                     showBeautyPanel = true
                 },
+                // 声控拍照（v0.6.88）：先检查语音识别与麦克风权限
+                onToggleVoiceShutter = onToggleVoiceShutter,
                 // 抽屉位移进度由主页左滑手势实时驱动（0=展开、1=收起）
                 dragFraction = { drawerFraction.value },
                 // 展开状态下向右拖 = 跟手关闭（v0.6.59，用户需求 2026-12-06）
@@ -1897,6 +1976,8 @@ internal fun SettingsDrawer(
     onOpenFullScreenWatermark: () -> Unit = {},
     /** 美颜面板入口（v0.6.85）：先收抽屉再打开底部美颜面板 */
     onOpenBeauty: () -> Unit = {},
+    /** 声控拍照开关（v0.6.88）：相机页负责检查/申请麦克风权限后再落库；null 时直接写设置 */
+    onToggleVoiceShutter: ((Boolean) -> Unit)? = null,
     /**
      * 抽屉收起进度（v0.6.55）：0 = 完全展开，1 = 完全收起（滑出屏幕右侧）。
      * 主页下半区左滑时由手指位移实时驱动，松手后由调用方动画收敛——抽屉因此"跟手"。
@@ -1926,6 +2007,14 @@ internal fun SettingsDrawer(
     val fullScreenWatermark by vm.fullScreenWatermark.collectAsState()
     // 美颜与滤镜（v0.6.85）：常用功能卡片激活态
     val beautySettings by vm.beautySettings.collectAsState()
+    // 今日水印同款拍摄设置（v0.6.88）
+    val photoStabilization by vm.photoStabilization.collectAsState()
+    val screenOptimize by vm.screenOptimize.collectAsState()
+    val voiceShutter by vm.voiceShutter.collectAsState()
+    val longPressVideo by vm.longPressVideo.collectAsState()
+    val refreshLocationOnShoot by vm.refreshLocationOnShoot.collectAsState()
+    val officialWatermarkStyle by vm.officialWatermarkStyle.collectAsState()
+    val showOfficialWatermarkDialog = remember { mutableStateOf(false) }
     // 前后摄镜像（v0.6.52，用户需求 2026-12-03）：存储设置组内两个开关
     val frontMirror by vm.frontMirror.collectAsState()
     val backMirror by vm.backMirror.collectAsState()
@@ -2019,6 +2108,30 @@ internal fun SettingsDrawer(
                     android.widget.Toast.makeText(context, I18n.t("已恢复默认 DCIM/Camera"), android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text(I18n.t("恢复默认")) }
             },
+        )
+    }
+
+    // 右下角官方水印样式页（v0.6.88）：样式选择 + 不可关闭的照片防伪码
+    if (showOfficialWatermarkDialog.value) {
+        val marksOnNow = watermark.marksEnabled && (watermark.antiFake || watermark.brandBadge)
+        val selectedStyle = if (marksOnNow) {
+            OfficialWatermarkStyle.TODAY
+        } else {
+            officialWatermarkStyle.takeIf { it != OfficialWatermarkStyle.TODAY }
+                ?: OfficialWatermarkStyle.OFF_PERSONAL
+        }
+        OfficialWatermarkDialog(
+            selected = selectedStyle,
+            onSelect = { style ->
+                vm.setOfficialWatermarkStyle(style)
+                val label = when (style) {
+                    OfficialWatermarkStyle.TODAY -> I18n.t("已开启右下角官方水印")
+                    OfficialWatermarkStyle.OFF_PERSONAL,
+                    OfficialWatermarkStyle.OFF_TEAM -> I18n.t("已关闭右下角官方水印")
+                }
+                android.widget.Toast.makeText(context, label, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showOfficialWatermarkDialog.value = false },
         )
     }
 
@@ -2274,6 +2387,13 @@ internal fun SettingsDrawer(
 
                 // ---------- 平铺的单项（v0.6.48 用户需求 2026-11-27：散碎单项放上面，
                 // 所有折叠分组统一排到下面） ----------
+                // ---------- v0.6.88：对齐今日水印相机的拍摄设置 ----------
+                SettingsSwitchRow(
+                    title = I18n.t("拍照防抖"),
+                    desc = I18n.t("开启此功能会略微降低照片质量"),
+                    checked = photoStabilization,
+                    onChange = { vm.setPhotoStabilization(it) },
+                )
                 SettingsSwitchRow(
                     title = I18n.t("拍照后确认"),
                     desc = I18n.t("拍完先预览，可标注后再决定是否保存"),
@@ -2281,10 +2401,59 @@ internal fun SettingsDrawer(
                     onChange = { vm.setPhotoConfirm(it) },
                 )
                 SettingsSwitchRow(
+                    title = I18n.t("保存无水印照片"),
+                    desc = I18n.t("拍照存2张，1张有水印，1张无水印"),
+                    checked = saveOriginal,
+                    onChange = { vm.setSaveOriginal(it) },
+                )
+                val marksOn = watermark.marksEnabled && (watermark.antiFake || watermark.brandBadge)
+                val displayOfficialStyle = if (marksOn) {
+                    OfficialWatermarkStyle.TODAY
+                } else {
+                    officialWatermarkStyle.takeIf { it != OfficialWatermarkStyle.TODAY }
+                        ?: OfficialWatermarkStyle.OFF_PERSONAL
+                }
+                SettingsValueRow(
+                    title = I18n.t("右下角官方水印"),
+                    value = when (displayOfficialStyle) {
+                        OfficialWatermarkStyle.TODAY -> I18n.t("工程水印 · 相机真实可验")
+                        OfficialWatermarkStyle.OFF_PERSONAL -> I18n.t("不显示（个人拍照）")
+                        OfficialWatermarkStyle.OFF_TEAM -> I18n.t("不显示（团队拍照）")
+                    },
+                    onClick = { showOfficialWatermarkDialog.value = true },
+                )
+                SettingsSwitchRow(
+                    title = I18n.t("声控拍照"),
+                    desc = I18n.t("开启后说「拍照」或「茄子」自动拍摄"),
+                    checked = voiceShutter,
+                    onChange = { on ->
+                        if (onToggleVoiceShutter != null) onToggleVoiceShutter.invoke(on)
+                        else vm.setVoiceShutter(on)
+                    },
+                )
+                SettingsSwitchRow(
+                    title = I18n.t("长按拍视频"),
+                    desc = I18n.t("拍照模式下长按快门快速录像"),
+                    checked = longPressVideo,
+                    onChange = { vm.setLongPressVideo(it) },
+                )
+                SettingsSwitchRow(
+                    title = I18n.t("电子屏拍摄优化"),
+                    desc = I18n.t("拍摄电脑/电视屏幕时减少闪烁与摩尔纹"),
+                    checked = screenOptimize,
+                    onChange = { vm.setScreenOptimize(it) },
+                )
+                SettingsSwitchRow(
                     title = I18n.t("音量键拍照"),
                     desc = I18n.t("按音量键即可拍照"),
                     checked = volumeShutter,
                     onChange = { vm.setVolumeShutter(it) },
+                )
+                SettingsSwitchRow(
+                    title = I18n.t("拍摄时刷新定位"),
+                    desc = I18n.t("按快门时再取一次当前位置，定位更及时"),
+                    checked = refreshLocationOnShoot,
+                    onChange = { vm.setRefreshLocationOnShoot(it) },
                 )
 
                 // ---------- 界面&语言EN（v0.6.48，用户需求 2026-11-27：外观 / 界面语言 /
@@ -2450,12 +2619,6 @@ internal fun SettingsDrawer(
                     toggle(SettingsGroup.STORAGE)
                 }
                 SettingsGroupBody(expandedGroup == SettingsGroup.STORAGE) {
-                    SettingsSwitchRow(
-                        title = I18n.t("同时保存原片"),
-                        desc = I18n.t("拍照/录像时额外保留一份无水印原片"),
-                        checked = saveOriginal,
-                        onChange = { vm.setSaveOriginal(it) },
-                    )
                     // 新建工程标题联动（用户拍板 2026-10-13，默认开）
                     SettingsSwitchRow(
                         title = I18n.t("工程名作水印标题"),
@@ -2705,6 +2868,12 @@ private fun SettingsValueRow(title: String, value: String, onClick: () -> Unit) 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -3970,6 +4139,8 @@ private fun BottomBar(
     onDelayableShutter: (() -> Unit) -> Unit = { it() },
     delayProgress: () -> Float = { 0f },
     delayRunning: Boolean = false,
+    /** 长按拍视频（v0.6.88）：关闭后拍照模式下长按快门不再触发快捷录像 */
+    longPressVideo: Boolean = true,
 ) {
     val wide = ui.widePreview
     val colors = MaterialTheme.colorScheme
@@ -4424,6 +4595,7 @@ private fun BottomBar(
                 showDelayIcon = showDelayIcon,
                 delayProgress = delayProgress,
                 delayRunning = delayRunning,
+                longPressVideoEnabled = longPressVideo,
             )
 
             // 前后摄切换（右）：确认态=X 丢弃不保存；添加水印标注态=X 返回选图态；
@@ -4479,6 +4651,8 @@ private fun Shutter(
     delayProgress: () -> Float = { 0f },
     // 倒计时进行中（>0）：快门中间空隙显示进度环
     delayRunning: Boolean = false,
+    // 长按拍视频开关（v0.6.88）：关闭后长按拍照模式快门不触发快捷录像
+    longPressVideoEnabled: Boolean = true,
 ) {
     val quickRecording = remember { mutableStateOf(false) }
     // 保存处理中：快门缩小表示"正在处理"，完成恢复（自定义目录保存有扫描等待，需要可见反馈）
@@ -4512,7 +4686,7 @@ private fun Shutter(
     // 而 pointerInput 的 key 不含倒计时状态，闭包会停在按下时的旧值
     val latestOnClick = rememberUpdatedState(onClick)
     val latestQuickRecord = rememberUpdatedState {
-        if (mode == 0 && !ui.collageMode && !ui.capturing) {
+        if (longPressVideoEnabled && mode == 0 && !ui.collageMode && !ui.capturing) {
             quickRecording.value = true
             startRecordingWithPermission(true)
         }

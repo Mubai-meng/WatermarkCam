@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <queries>
         <package android:name="com.example.catscandemo" />
+        <!-- 声控拍照（v0.6.88）：Android 11+ 包可见性需要声明识别服务，否则 SpeechRecognizer 不可用 -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
     <!-- 此权限由调用方声明和持有。服务端另行校验实际请求 UID 及相机证书。 -->
     <permission android:name="com.engcamera.permission.USE_CATSCAN" android:protectionLevel="signature" />
