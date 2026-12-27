@@ -23,7 +23,42 @@ internal enum class PlaceCategory(
     MALL("商场", listOf("shop.mall"), "购物中心", "mall"),
     PARK("公园", listOf("leisure.park"), "park"),
     BUS("公交站", listOf("highway.bus_stop", "amenity.bus_station"), "公交车站", "巴士站", "bus stop"),
-    TOILETS("卫生间", listOf("amenity.toilets"), "厕所", "公厕", "洗手间", "toilets");
+    TOILETS("卫生间", listOf("amenity.toilets"), "厕所", "公厕", "洗手间", "toilets"),
+    // 拍摄页「选择地点」面板分类页签（v0.6.81）：完整类别词才触发分类反查。
+    ROAD(
+        "道路",
+        listOf(
+            "highway.residential", "highway.service", "highway.unclassified", "highway.tertiary",
+            "highway.secondary", "highway.primary", "highway.living_street", "highway.pedestrian",
+            "highway.footway", "highway.track",
+        ),
+        "马路", "街道", "road", "street",
+    ),
+    COMMUNITY(
+        "小区",
+        listOf("place.neighbourhood", "place.quarter", "place.hamlet", "landuse.residential", "building.residential"),
+        "住宅小区", "居住区", "community",
+    ),
+    STORE(
+        "门店",
+        listOf(
+            "shop.supermarket", "shop.convenience", "shop.department_store", "shop.mall",
+            "shop.clothes", "shop.fashion_accessories", "shop.shoes", "shop.bakery", "shop.butcher",
+            "shop.greengrocer", "shop.hairdresser", "shop.beauty", "shop.mobile_phone",
+            "shop.electronics", "shop.computer", "shop.hardware", "shop.doityourself", "shop.furniture",
+            "shop.jewelry", "shop.books", "shop.toys", "shop.sports", "shop.car_repair", "shop.tyres",
+            "shop.optical", "shop.dry_cleaning", "shop.laundry",
+        ),
+        "店铺", "商店", "store", "shop",
+    ),
+    OFFICE(
+        "写字楼",
+        listOf(
+            "building.office", "building.commercial", "office.company", "office.it",
+            "office.estate_agent", "office.lawyer", "office.financial", "office.insurance",
+        ),
+        "办公楼", "商务楼", "大厦", "office",
+    );
 
     // 同一个 include 参数的多个值为并集。重复 include 会要求同时匹配所有类别。
     val include = tags.joinToString(",") { "osm.$it" }

@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,12 +101,7 @@ import kotlin.math.roundToInt
  * 图片水印 / 导航二维码 这类非文本字段仍交给完整编辑器（onOpenAdvanced）。
  */
 
-private val EwInk = Color(0xFF1A1A1A)
-private val EwSubInk = Color(0xFF9A9AA0)
-private val EwBlue = Color(0xFF0093FF)
-private val EwGreen = Color(0xFF34C759)
-private val EwLine = Color(0xFFF0F0F0)
-private val EwFieldBg = Color(0xFFF2F2F4)
+// 配色统一走 TodayPalette.kt 的 todayColors()：浅色对齐原版，暗色随应用主题。
 
 private enum class EwView { LIST, FIELD, NEW_FIELD, SETTINGS, STYLE }
 
@@ -252,6 +248,7 @@ private fun EwListLayer(
     onHelp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val tc = todayColors()
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val q = query.trim()
@@ -287,7 +284,7 @@ private fun EwListLayer(
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(EwInk)
+                        .background(tc.promoBarBg)
                         .clickable(onClick = onSetTeam)
                         .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -306,7 +303,7 @@ private fun EwListLayer(
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                    .background(Color.White)
+                    .background(tc.sheetBg)
                     .pointerInput(Unit) { detectTapGestures { } },
             ) {
                 // 标题 + 🔍 ✕
@@ -319,7 +316,7 @@ private fun EwListLayer(
                 ) {
                     Text(
                         I18n.t("编辑水印"),
-                        color = EwInk,
+                        color = tc.ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
@@ -337,7 +334,7 @@ private fun EwListLayer(
                         Icon(
                             Icons.Default.Search,
                             contentDescription = I18n.t("搜索字段"),
-                            tint = EwInk,
+                            tint = tc.ink,
                             modifier = Modifier.size(23.dp),
                         )
                     }
@@ -351,7 +348,7 @@ private fun EwListLayer(
                         Icon(
                             Icons.Default.Close,
                             contentDescription = I18n.t("关闭"),
-                            tint = EwInk,
+                            tint = tc.ink,
                             modifier = Modifier.size(23.dp),
                         )
                     }
@@ -364,14 +361,14 @@ private fun EwListLayer(
                             .padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
                             .height(38.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(EwFieldBg)
+                            .background(tc.fieldBg)
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             Icons.Default.Search,
                             contentDescription = null,
-                            tint = EwSubInk,
+                            tint = tc.subInk,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
@@ -379,7 +376,7 @@ private fun EwListLayer(
                             if (query.isEmpty()) {
                                 Text(
                                     I18n.t("搜索水印字段"),
-                                    color = Color(0xFF9A9AA0),
+                                    color = tc.muted,
                                     fontSize = 14.sp,
                                     maxLines = 1,
                                 )
@@ -388,8 +385,8 @@ private fun EwListLayer(
                                 value = query,
                                 onValueChange = { query = it },
                                 singleLine = true,
-                                textStyle = TextStyle(color = EwInk, fontSize = 14.sp),
-                                cursorBrush = SolidColor(EwBlue),
+                                textStyle = TextStyle(color = tc.ink, fontSize = 14.sp),
+                                cursorBrush = SolidColor(tc.sheetBlue),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -397,7 +394,7 @@ private fun EwListLayer(
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = I18n.t("清空"),
-                                tint = EwSubInk,
+                                tint = tc.subInk,
                                 modifier = Modifier
                                     .size(17.dp)
                                     .clickable { query = "" },
@@ -406,7 +403,7 @@ private fun EwListLayer(
                     }
                 }
 
-                Box(Modifier.fillMaxWidth().height(1.dp).background(EwLine))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(tc.divider))
 
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     if (q.isEmpty()) {
@@ -436,7 +433,7 @@ private fun EwListLayer(
                                 Modifier.fillMaxWidth().padding(vertical = 36.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(I18n.t("没有找到匹配的字段"), color = EwSubInk, fontSize = 14.sp)
+                                Text(I18n.t("没有找到匹配的字段"), color = tc.subInk, fontSize = 14.sp)
                             }
                         }
                     }
@@ -455,20 +452,20 @@ private fun EwListLayer(
                                     Modifier
                                         .size(28.dp)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFFEAF5FF)),
+                                        .background(tc.blueBg),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         Icons.Default.Add,
                                         contentDescription = null,
-                                        tint = EwBlue,
+                                        tint = tc.sheetBlue,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Text(
                                     I18n.t("自定义内容"),
-                                    color = EwBlue,
+                                    color = tc.sheetBlue,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -484,10 +481,10 @@ private fun EwListLayer(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(I18n.t("编辑有困难？"), color = EwSubInk, fontSize = 13.sp)
+                            Text(I18n.t("编辑有困难？"), color = tc.subInk, fontSize = 13.sp)
                             Text(
                                 I18n.t("联系我们 >"),
-                                color = EwBlue,
+                                color = tc.sheetBlue,
                                 fontSize = 13.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
@@ -511,20 +508,20 @@ private fun EwListLayer(
                         Modifier
                             .height(46.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White)
-                            .border(1.dp, Color(0xFFD5D7DC), RoundedCornerShape(6.dp))
+                            .background(tc.cardBg)
+                            .border(1.dp, tc.border, RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenSettings)
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(I18n.t("设置/另存为"), color = EwInk, fontSize = 16.sp)
+                        Text(I18n.t("设置/另存为"), color = tc.ink, fontSize = 16.sp)
                     }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(46.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(EwBlue)
+                            .background(tc.sheetBlueSolid)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -547,6 +544,7 @@ private fun EwLogoRow(
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
+    val tc = todayColors()
     Row(
         Modifier
             .fillMaxWidth()
@@ -559,7 +557,7 @@ private fun EwLogoRow(
         Spacer(Modifier.width(12.dp))
         Text(
             I18n.t("品牌图（logo）"),
-            color = if (enabled) EwInk else EwSubInk,
+            color = if (enabled) tc.ink else tc.subInk,
             fontSize = 16.sp,
             fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
@@ -572,14 +570,14 @@ private fun EwLogoRow(
                 Modifier
                     .size(28.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFFF2F2F4))
-                    .border(1.dp, Color(0xFFD9DBDF), RoundedCornerShape(4.dp)),
+                    .background(tc.fieldBg)
+                    .border(1.dp, tc.border, RoundedCornerShape(4.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Default.Image,
                     contentDescription = I18n.t("品牌图"),
-                    tint = if (enabled) EwInk else EwSubInk,
+                    tint = if (enabled) tc.ink else tc.subInk,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -587,7 +585,7 @@ private fun EwLogoRow(
                 Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE5484D)),
+                    .background(tc.red),
             )
         }
     }
@@ -600,6 +598,7 @@ private fun EwFieldRow(
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
+    val tc = todayColors()
     Row(
         Modifier
             .fillMaxWidth()
@@ -612,7 +611,7 @@ private fun EwFieldRow(
         Spacer(Modifier.width(12.dp))
         Text(
             title,
-            color = if (enabled) EwInk else EwSubInk,
+            color = if (enabled) tc.ink else tc.subInk,
             fontSize = 16.sp,
             fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
@@ -622,30 +621,34 @@ private fun EwFieldRow(
         Icon(
             Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = Color(0xFFBFC3C9),
+            tint = tc.faint,
             modifier = Modifier.size(22.dp),
         )
     }
 }
 
 @Composable
-private fun ewSwitchColors() = SwitchDefaults.colors(
-    checkedThumbColor = Color.White,
-    checkedTrackColor = EwGreen,
-    checkedBorderColor = Color.Transparent,
-    uncheckedThumbColor = Color.White,
-    uncheckedTrackColor = Color(0xFFE9E9EB),
-    uncheckedBorderColor = Color(0xFFDCDCE0),
-)
+private fun ewSwitchColors(): SwitchColors {
+    val tc = todayColors()
+    return SwitchDefaults.colors(
+        checkedThumbColor = Color.White,
+        checkedTrackColor = tc.switchOn,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = Color.White,
+        uncheckedTrackColor = tc.switchOffTrack,
+        uncheckedBorderColor = tc.switchOffBorder,
+    )
+}
 
 @Composable
 private fun EwDivider() {
+    val tc = todayColors()
     Box(
         Modifier
             .fillMaxWidth()
             .padding(start = 20.dp)
             .height(1.dp)
-            .background(EwLine),
+            .background(tc.divider),
     )
 }
 
@@ -659,6 +662,7 @@ private fun EwFieldEditPage(
     onBulkAdd: () -> Unit,
     onSave: (label: String, value: String, highlight: Boolean, pinTop: Boolean) -> Unit,
 ) {
+    val tc = todayColors()
     val isNew = field == null
     var label by remember(field?.id) { mutableStateOf(field?.label ?: "") }
     var text by remember(field?.id) { mutableStateOf(field?.value ?: "") }
@@ -676,7 +680,7 @@ private fun EwFieldEditPage(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(tc.sheetBg)
             .statusBarsPadding()
             .imePadding(),
     ) {
@@ -698,20 +702,20 @@ private fun EwFieldEditPage(
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = I18n.t("返回"),
-                    tint = EwInk,
+                    tint = tc.ink,
                     modifier = Modifier.size(24.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(I18n.t("置顶"), color = EwInk, fontSize = 15.sp)
+            Text(I18n.t("置顶"), color = tc.ink, fontSize = 15.sp)
             Spacer(Modifier.width(6.dp))
             Switch(checked = pinTop, onCheckedChange = { pinTop = it }, colors = ewSwitchColors())
             Spacer(Modifier.width(14.dp))
-            Text(I18n.t("高亮"), color = EwInk, fontSize = 15.sp)
+            Text(I18n.t("高亮"), color = tc.ink, fontSize = 15.sp)
             Spacer(Modifier.width(6.dp))
             Switch(checked = highlight, onCheckedChange = { highlight = it }, colors = ewSwitchColors())
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(EwLine))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(tc.divider))
 
         // 标签块 + 内容输入框
         Row(
@@ -725,28 +729,28 @@ private fun EwFieldEditPage(
                     .height(46.dp)
                     .widthIn(min = 86.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(EwFieldBg)
+                    .background(tc.fieldBg)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isNew) {
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (label.isEmpty()) {
-                            Text(I18n.t("标题"), color = Color(0xFFB0B2BE), fontSize = 16.sp)
+                            Text(I18n.t("标题"), color = tc.muted, fontSize = 16.sp)
                         }
                         BasicTextField(
                             value = label,
                             onValueChange = { label = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = EwInk, fontSize = 16.sp),
-                            cursorBrush = SolidColor(EwBlue),
+                            textStyle = TextStyle(color = tc.ink, fontSize = 16.sp),
+                            cursorBrush = SolidColor(tc.sheetBlue),
                             modifier = Modifier.widthIn(min = 56.dp),
                         )
                     }
                 } else {
                     Text(
                         field!!.label,
-                        color = EwInk,
+                        color = tc.ink,
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -759,7 +763,7 @@ private fun EwFieldEditPage(
                     .weight(1f)
                     .height(46.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(EwFieldBg)
+                    .background(tc.fieldBg)
                     .padding(start = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -767,7 +771,7 @@ private fun EwFieldEditPage(
                     if (text.isEmpty()) {
                         Text(
                             placeholder,
-                            color = Color(0xFFB0B2BE),
+                            color = tc.muted,
                             fontSize = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -777,8 +781,8 @@ private fun EwFieldEditPage(
                         value = text,
                         onValueChange = { text = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = EwInk, fontSize = 16.sp),
-                        cursorBrush = SolidColor(EwBlue),
+                        textStyle = TextStyle(color = tc.ink, fontSize = 16.sp),
+                        cursorBrush = SolidColor(tc.sheetBlue),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -787,7 +791,7 @@ private fun EwFieldEditPage(
                         Modifier
                             .size(22.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFBFC3C9))
+                            .background(tc.faint)
                             .clickable { text = "" },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -804,7 +808,7 @@ private fun EwFieldEditPage(
         if (liveHint != null) {
             Text(
                 I18n.t("留空 = 自动使用实时拍摄值"),
-                color = EwSubInk,
+                color = tc.subInk,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 16.dp, top = 6.dp),
             )
@@ -822,14 +826,14 @@ private fun EwFieldEditPage(
                 Icon(
                     Icons.Default.Add,
                     contentDescription = null,
-                    tint = EwBlue,
+                    tint = tc.sheetBlue,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(I18n.t("批量添加历史记录"), color = EwBlue, fontSize = 17.sp)
+                Text(I18n.t("批量添加历史记录"), color = tc.sheetBlue, fontSize = 17.sp)
             }
             Spacer(Modifier.height(4.dp))
-            Text(I18n.t("支持上传Excel，自动匹配填写"), color = EwSubInk, fontSize = 14.sp)
+            Text(I18n.t("支持上传Excel，自动匹配填写"), color = tc.subInk, fontSize = 14.sp)
         }
 
         Spacer(Modifier.weight(1f))
@@ -842,7 +846,7 @@ private fun EwFieldEditPage(
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
                 .height(46.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(EwBlue)
+                .background(tc.sheetBlueSolid)
                 .clickable { onSave(label.trim(), text.trim(), highlight, pinTop) },
             contentAlignment = Alignment.Center,
         ) {
@@ -859,9 +863,10 @@ private fun EwSettingsPage(
     onOpenStyle: () -> Unit,
     onSaveAsNew: (String) -> Unit,
 ) {
+    val tc = todayColors()
     var saving by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFFF5F5F7)).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(tc.pageBg).statusBarsPadding()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier
@@ -880,13 +885,13 @@ private fun EwSettingsPage(
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = I18n.t("返回"),
-                        tint = EwInk,
+                        tint = tc.ink,
                         modifier = Modifier.size(24.dp),
                     )
                 }
                 Text(
                     I18n.t("水印设置"),
-                    color = EwInk,
+                    color = tc.ink,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
@@ -931,14 +936,14 @@ private fun EwSettingsPage(
                         .fillMaxWidth()
                         .imePadding()
                         .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                        .background(Color.White)
+                        .background(tc.sheetBg)
                         .pointerInput(Unit) { detectTapGestures { } }
                         .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             I18n.t("输入新水印名称"),
-                            color = EwInk,
+                            color = tc.ink,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
@@ -953,7 +958,7 @@ private fun EwSettingsPage(
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = I18n.t("关闭"),
-                                tint = EwInk,
+                                tint = tc.ink,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -967,20 +972,20 @@ private fun EwSettingsPage(
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(EwFieldBg)
+                                .background(tc.fieldBg)
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (name.isEmpty()) {
-                                    Text(I18n.t("自定义水印"), color = Color(0xFF9A9AA0), fontSize = 17.sp)
+                                    Text(I18n.t("自定义水印"), color = tc.muted, fontSize = 17.sp)
                                 }
                                 BasicTextField(
                                     value = name,
                                     onValueChange = { name = it },
                                     singleLine = true,
-                                    textStyle = TextStyle(color = EwInk, fontSize = 17.sp),
-                                    cursorBrush = SolidColor(EwBlue),
+                                    textStyle = TextStyle(color = tc.ink, fontSize = 17.sp),
+                                    cursorBrush = SolidColor(tc.sheetBlue),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .focusRequester(focus),
@@ -991,7 +996,7 @@ private fun EwSettingsPage(
                                     Modifier
                                         .size(22.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFBFC3C9))
+                                        .background(tc.faint)
                                         .clickable { name = "" },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1009,7 +1014,7 @@ private fun EwSettingsPage(
                             Modifier
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(EwBlue)
+                                .background(tc.sheetBlueSolid)
                                 .clickable {
                                     saving = false
                                     onSaveAsNew(name)
@@ -1038,28 +1043,29 @@ private fun EwSettingCard(
     subtitle: String?,
     onClick: () -> Unit,
 ) {
+    val tc = todayColors()
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White)
+            .background(tc.cardBg)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = EwInk, modifier = Modifier.size(26.dp))
+        Icon(icon, contentDescription = null, tint = tc.ink, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = EwInk, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = tc.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             if (subtitle != null) {
                 Spacer(Modifier.height(4.dp))
-                Text(subtitle, color = EwSubInk, fontSize = 13.sp)
+                Text(subtitle, color = tc.subInk, fontSize = 13.sp)
             }
         }
         Icon(
             Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = Color(0xFF6B6F76),
+            tint = tc.subInk,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -1081,6 +1087,7 @@ private fun EwStylePage(
     onCancel: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val tc = todayColors()
     var tab by remember { mutableStateOf(0) }
     val style = state.style
     val baseStyle = remember(state.templateId) {
@@ -1092,7 +1099,7 @@ private fun EwStylePage(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(tc.sheetBg)
             .statusBarsPadding(),
     ) {
         // 顶栏：取消 | 水印样式设置 | 保存
@@ -1105,7 +1112,7 @@ private fun EwStylePage(
         ) {
             Text(
                 I18n.t("取消"),
-                color = EwInk,
+                color = tc.ink,
                 fontSize = 16.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -1114,7 +1121,7 @@ private fun EwStylePage(
             )
             Text(
                 I18n.t("水印样式设置"),
-                color = EwInk,
+                color = tc.ink,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -1123,7 +1130,7 @@ private fun EwStylePage(
             Box(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(EwBlue)
+                    .background(tc.sheetBlueSolid)
                     .clickable(onClick = onSave)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
@@ -1174,7 +1181,7 @@ private fun EwStylePage(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                .background(Color.White),
+                .background(tc.sheetBg),
         ) {
             Row(
                 Modifier.fillMaxWidth().height(48.dp),
@@ -1251,7 +1258,7 @@ private fun EwStylePage(
                                                     .align(Alignment.Center)
                                                     .size(22.dp)
                                                     .clip(CircleShape)
-                                                    .background(EwBlue),
+                                                    .background(tc.sheetBlueSolid),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(
@@ -1309,7 +1316,7 @@ private fun EwStylePage(
                     ) {
                         Text(
                             I18n.t("文字色"),
-                            color = EwInk,
+                            color = tc.ink,
                             fontSize = 16.sp,
                             modifier = Modifier.width(64.dp),
                         )
@@ -1328,7 +1335,7 @@ private fun EwStylePage(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (argb == 0xFFFFFFFFL) Color(0xFF6E727A) else Color(0xFFF1F2F4))
                                         .then(
-                                            if (sel) Modifier.border(2.dp, EwBlue, RoundedCornerShape(6.dp)) else Modifier,
+                                            if (sel) Modifier.border(2.dp, tc.sheetBlue, RoundedCornerShape(6.dp)) else Modifier,
                                         )
                                         .clickable { onTextColor(argb) },
                                     contentAlignment = Alignment.Center,
@@ -1345,7 +1352,7 @@ private fun EwStylePage(
                     ) {
                         Text(
                             I18n.t("主题色"),
-                            color = EwInk,
+                            color = tc.ink,
                             fontSize = 16.sp,
                             modifier = Modifier.width(64.dp),
                         )
@@ -1394,7 +1401,7 @@ private fun EwStylePage(
                     ) {
                         Text(
                             I18n.t("显示品牌图（logo）"),
-                            color = EwInk,
+                            color = tc.ink,
                             fontSize = 16.sp,
                             modifier = Modifier.weight(1f),
                         )
@@ -1408,7 +1415,7 @@ private fun EwStylePage(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         I18n.t("logo 图片与位置的更多设置：回到编辑水印，点「品牌图（logo）」行进入完整编辑器"),
-                        color = EwSubInk,
+                        color = tc.subInk,
                         fontSize = 13.sp,
                     )
                 }
@@ -1419,6 +1426,7 @@ private fun EwStylePage(
 
 @Composable
 private fun EwStyleTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val tc = todayColors()
     Column(
         Modifier
             .clip(RoundedCornerShape(6.dp))
@@ -1428,7 +1436,7 @@ private fun EwStyleTab(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             label,
-            color = if (selected) EwInk else EwSubInk,
+            color = if (selected) tc.ink else tc.subInk,
             fontSize = 17.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
@@ -1438,7 +1446,7 @@ private fun EwStyleTab(label: String, selected: Boolean, onClick: () -> Unit) {
                 .width(22.dp)
                 .height(3.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) EwBlue else Color.Transparent),
+                .background(if (selected) tc.sheetBlue else Color.Transparent),
         )
     }
 }
@@ -1451,24 +1459,25 @@ private fun EwSliderRow(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
 ) {
+    val tc = todayColors()
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(
             valueText,
-            color = EwBlue,
+            color = tc.sheetBlue,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = EwInk, fontSize = 16.sp, modifier = Modifier.width(64.dp))
+            Text(label, color = tc.ink, fontSize = 16.sp, modifier = Modifier.width(64.dp))
             Slider(
                 value = value.coerceIn(range.start, range.endInclusive),
                 onValueChange = onChange,
                 valueRange = range,
                 colors = SliderDefaults.colors(
-                    thumbColor = EwBlue,
-                    activeTrackColor = Color(0xFFD9DCE1),
-                    inactiveTrackColor = Color(0xFFE6E8EC),
+                    thumbColor = tc.sheetBlue,
+                    activeTrackColor = tc.sliderActive,
+                    inactiveTrackColor = tc.sliderInactive,
                     activeTickColor = Color.Transparent,
                     inactiveTickColor = Color.Transparent,
                 ),

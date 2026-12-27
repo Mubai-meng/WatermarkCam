@@ -23,11 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -68,17 +70,8 @@ import kotlin.math.sin
  *  - 快门行：左 36dp 缩略图 / 中 82dp 粗黑环快门 / 右「印」方框图标（无文字）；两侧距边一致
  *  - 底部：5 tab 等分整行，选中黑粗+黑点，拼图汇报蓝色高亮
  */
-private val TodayInk = Color(0xFF1A1A1A)
-private val TodaySubInk = Color(0xFF949494)
-private val TodayGreen = Color(0xFF159B41)
-private val TodayGreenBg = Color(0xFFE3FFF1)
-private val TodayGoldText = Color(0xFF624114)
-private val TodayGoldBg = Color(0xFFFFF4DE)
-private val TodaySyncChipBg = Color(0xFFF2F3F5)
-private val TodayWatermarkBarBg = Color(0xFFF2F3F5)
-private val TodayRed = Color(0xFFE5484D)
-private val TodayBlue = Color(0xFF1E7BFF)
-private val TodayTabBlue = Color(0xFF2F80FF)
+// 今日水印主界面配色统一走 TodayPalette.kt 的 todayColors()：
+// 浅色对齐原版，暗色随应用主题切换为深色（v0.6.84 起整套主界面与底部面板支持暗色）。
 
 private val RailTextShadow = Shadow(Color(0xB3000000), Offset(0f, 1.5f), blurRadius = 5f)
 // 右侧竖排圆底（原版实测：普通档/广角 = 24dp 35% 黑圆底；选中 1x = 34dp 白圈 + 42% 黑圆底）
@@ -100,13 +93,14 @@ internal fun TodayTopBar(
     onSwitchCamera: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tc = todayColors()
     // 原版实测（1272×2772 @3.6875）：状态栏下内容高 40dp；图标/胶囊中心 cy≈58.2dp（垂直居中）。
     // 菜单中心 33.8dp、闪光灯 85dp、照片验真胶囊居中 98×28dp、VIP 胶囊 51×19dp（右缘 286.6dp）、
     // 切换镜头图标 28×29dp（中心 310.9dp）。
     Box(
         modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .background(tc.topBarBg)
             .statusBarsPadding()
             .height(40.dp),
     ) {
@@ -132,7 +126,12 @@ internal fun TodayTopBar(
                 .clickable(onClick = onFlash),
             contentAlignment = Alignment.Center,
         ) {
-            TodayFlashIcon(mode = ui.flashIndex, modifier = Modifier.size(27.dp))
+            TodayFlashIcon(
+                mode = ui.flashIndex,
+                tint = tc.ink,
+                gapColor = tc.topBarBg,
+                modifier = Modifier.size(27.dp),
+            )
         }
         // 中：照片验真（浅绿胶囊 + 盾形绿徽章），高 28dp / 宽约 98dp / 字 12sp
         Row(
@@ -141,7 +140,7 @@ internal fun TodayTopBar(
                 .offset(x = (-0.8).dp)
                 .height(28.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(TodayGreenBg)
+                .background(tc.greenBg)
                 .clickable(onClick = onVerify)
                 .padding(start = 12.7.dp, end = 5.24.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -150,7 +149,7 @@ internal fun TodayTopBar(
             Spacer(Modifier.width(5.0.dp))
             Text(
                 I18n.t("照片验真"),
-                color = TodayGreen,
+                color = tc.green,
                 fontSize = fixedSp(12.5f),
                 fontWeight = FontWeight.W800,
                 letterSpacing = fixedSp(-0.45f),
@@ -158,7 +157,7 @@ internal fun TodayTopBar(
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = TodayGreen,
+                tint = tc.green,
                 modifier = Modifier
                     .size(13.dp)
                     .offset(x = (-1.1).dp),
@@ -175,7 +174,7 @@ internal fun TodayTopBar(
                 Modifier
                     .height(19.2.dp)
                     .clip(RoundedCornerShape(9.6.dp))
-                    .background(TodayGoldBg)
+                    .background(tc.goldBg)
                     .clickable(onClick = onVip)
                     .padding(start = 0.dp, end = 2.8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -185,7 +184,7 @@ internal fun TodayTopBar(
                 Text(
                     "VIP",
                     style = TextStyle(
-                        color = TodayGoldText,
+                        color = tc.goldText,
                         fontSize = fixedSp(15.5f),
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = fixedSp(-1.35f),
@@ -207,11 +206,24 @@ internal fun TodayTopBar(
     }
 }
 
-/** 闪光灯图标：0=关（描边闪电 + 斜杠）、1=开（实心）、2=自动（实心 + A）。 */
+/** 闪光灯图标：0 关闭（描边+斜杠）、1 自动（实心+A）、2 打开（实心）、3 常亮（手电筒）、4 夜景（月亮）。 */
 @Composable
-private fun TodayFlashIcon(mode: Int, modifier: Modifier = Modifier) {
-    val bg = MaterialTheme.colorScheme.surface
-    val ink = TodayInk
+private fun TodayFlashIcon(
+    mode: Int,
+    tint: Color,
+    gapColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    when (mode) {
+        FLASH_MODE_TORCH -> {
+            Icon(Icons.Default.FlashlightOn, contentDescription = null, tint = tint, modifier = modifier)
+            return
+        }
+        FLASH_MODE_NIGHT -> {
+            Icon(Icons.Default.DarkMode, contentDescription = null, tint = tint, modifier = modifier)
+            return
+        }
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
@@ -226,26 +238,93 @@ private fun TodayFlashIcon(mode: Int, modifier: Modifier = Modifier) {
                 lineTo(w * 0.56f, h * 0.42f)
                 close()
             }
-            if (mode == 0) {
+            if (mode == FLASH_MODE_OFF) {
                 // 描边闪电
-                drawPath(bolt, ink, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                // 斜杠：白底衬线把闪电轮廓断开，再画黑斜线
+                drawPath(bolt, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                // 斜杠：底色衬线把闪电轮廓断开，再画同色斜线
                 val p1 = Offset(w * 0.14f, h * 0.12f)
                 val p2 = Offset(w * 0.88f, h * 0.90f)
-                drawLine(bg, p1, p2, sw * 2.3f, StrokeCap.Round)
-                drawLine(ink, p1, p2, sw, StrokeCap.Round)
+                drawLine(gapColor, p1, p2, sw * 2.3f, StrokeCap.Round)
+                drawLine(tint, p1, p2, sw, StrokeCap.Round)
             } else {
-                drawPath(bolt, ink)
+                drawPath(bolt, tint)
             }
         }
-        if (mode == 2) {
+        if (mode == FLASH_MODE_AUTO) {
             Text(
                 "A",
-                color = ink,
+                color = tint,
                 fontSize = fixedSp(8f),
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp),
             )
+        }
+    }
+}
+
+private data class FlashChoice(val mode: Int, val label: String)
+
+private val flashChoices = listOf(
+    FlashChoice(FLASH_MODE_OFF, "关闭"),
+    FlashChoice(FLASH_MODE_AUTO, "自动"),
+    FlashChoice(FLASH_MODE_ON, "打开"),
+    FlashChoice(FLASH_MODE_TORCH, "常亮"),
+    FlashChoice(FLASH_MODE_NIGHT, "夜景"),
+)
+
+/**
+ * 闪光灯选择面板（v0.6.81，对齐今日水印相机）：顶栏下方白色圆角卡片，5 档横排。
+ * 选中项图标与文字为蓝色（文字带蓝色圆角底、白字），未选中为墨色。
+ */
+@Composable
+internal fun TodayFlashMenu(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tc = todayColors()
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = tc.cardBg,
+        shadowElevation = 8.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            flashChoices.forEach { choice ->
+                val active = choice.mode == selected
+                val tint = if (active) tc.blue else tc.ink
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSelect(choice.mode) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    TodayFlashIcon(
+                        mode = choice.mode,
+                        modifier = Modifier.size(27.dp),
+                        tint = tint,
+                        gapColor = tc.cardBg,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        I18n.t(choice.label),
+                        color = if (active) Color.White else tc.ink,
+                        fontSize = fixedSp(12f),
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (active) tc.blueSolid else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -300,8 +379,8 @@ private fun TodayMenuIcon(modifier: Modifier = Modifier) {
 /** 「照片验真」盾形徽章：绿色盾牌 + 白色「验」字（按原版 58×62px 轮廓重建）。 */
 @Composable
 private fun TodayVerifyBadge(modifier: Modifier = Modifier) {
+    val green = todayColors().greenSolid
     Box(modifier, contentAlignment = Alignment.Center) {
-        val green = TodayGreen
         Canvas(Modifier.fillMaxSize()) {
             // 设计坐标 58 × 62（徽章墨迹外框），等比缩放
             val w = size.width / 58f
@@ -406,10 +485,10 @@ private fun TodayVipDiamond(modifier: Modifier = Modifier) {
 /** 切换镜头：圆角取景框（上下缺口带斜尖）+ 中心镜头圆环（按原版 102×106px 实测重建）。 */
 @Composable
 private fun TodaySwitchCameraIcon(modifier: Modifier = Modifier) {
+    val ink = todayColors().ink
     Canvas(modifier) {
         // 设计坐标：102 × 106（原版墨迹外框），等比缩放
         val u = size.width / 102f
-        val ink = Color(0xFF333333)
         val sw = 7f * u
         val left = 3f * u
         val right = 98.5f * u
@@ -485,6 +564,7 @@ internal fun TodayRightRail(
     onLocate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tc = todayColors()
     Box(modifier.fillMaxSize()) {
         // 原版实测（1272×2772 @3.6875）：整列贴右下角（定位图标底距底栏 21~22dp，中心线距右边 23dp）：
         //   2 / 广角 = 24dp 半透明黑圆底 + 白字；1x 选中 = 34dp 白圈(1.6dp) + 圆底 + 大字；
@@ -587,7 +667,7 @@ internal fun TodayRightRail(
                     Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(TodayRed),
+                        .background(tc.red),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text("${ui.recordingSeconds}s", color = Color.White, fontSize = fixedSp(13f))
@@ -640,6 +720,7 @@ internal fun TodaySyncBar(
     onWatermark: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tc = todayColors()
     Row(
         modifier
             .fillMaxWidth()
@@ -652,7 +733,7 @@ internal fun TodaySyncBar(
                 .width(76.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(12.dp))
-                .background(TodaySyncChipBg)
+                .background(tc.chipBg)
                 .clickable(onClick = onSync),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -664,7 +745,7 @@ internal fun TodaySyncBar(
                     .background(Color(0xFF00CE6A)),
             )
             Spacer(Modifier.width(6.dp))
-            Text(I18n.t("同步"), color = Color(0xFF111111), fontSize = fixedSp(16f))
+            Text(I18n.t("同步"), color = tc.ink, fontSize = fixedSp(16f))
         }
         Spacer(Modifier.width(8.dp))
         Box(
@@ -672,7 +753,7 @@ internal fun TodaySyncBar(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(12.dp))
-                .background(TodayWatermarkBarBg)
+                .background(tc.chipBg)
                 .clickable(onClick = onWatermark),
             contentAlignment = Alignment.Center,
         ) {
@@ -684,7 +765,7 @@ internal fun TodaySyncBar(
             ) {
                 Text(
                     title,
-                    color = TodayInk,
+                    color = tc.ink,
                     fontSize = fixedSp(17f),
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
@@ -699,7 +780,7 @@ internal fun TodaySyncBar(
                         Modifier
                             .size(22.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(TodayBlue),
+                            .background(tc.blueSolid),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -714,7 +795,7 @@ internal fun TodaySyncBar(
                             Modifier
                                 .offset(x = 9.dp, y = (-5).dp)
                                 .clip(CircleShape)
-                                .background(TodayRed)
+                                .background(tc.red)
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -731,7 +812,7 @@ internal fun TodaySyncBar(
                 Icon(
                     Icons.Default.ChevronRight,
                     contentDescription = I18n.t("水印"),
-                    tint = Color(0xFF444444),
+                    tint = tc.iconMuted,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -752,6 +833,7 @@ internal fun TodayShutterRow(
     shutterEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val tc = todayColors()
     Box(
         modifier
             .fillMaxWidth()
@@ -764,8 +846,8 @@ internal fun TodayShutterRow(
                 .padding(start = 48.dp)
                 .size(36.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFFEFF1F4))
-                .border(1.dp, Color(0xFF8A8A8A), RoundedCornerShape(6.dp))
+                .background(tc.galleryBg)
+                .border(1.dp, tc.galleryBorder, RoundedCornerShape(6.dp))
                 .clickable(onClick = onOpenGallery),
             contentAlignment = Alignment.Center,
         ) {
@@ -781,7 +863,7 @@ internal fun TodayShutterRow(
                 Icon(
                     Icons.Default.PhotoLibrary,
                     contentDescription = I18n.t("相册"),
-                    tint = Color(0xFFB0B4BA),
+                    tint = tc.galleryIcon,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -792,8 +874,8 @@ internal fun TodayShutterRow(
                 .align(Alignment.Center)
                 .size(80.dp)
                 .clip(CircleShape)
-                .background(Color.White)
-                .border(7.dp, Color(0xFF1E1E1E), CircleShape)
+                .background(tc.shutterDisc)
+                .border(7.dp, tc.shutterRing, CircleShape)
                 .clickable(enabled = shutterEnabled, onClick = onShutter),
             contentAlignment = Alignment.Center,
         ) {
@@ -803,7 +885,7 @@ internal fun TodayShutterRow(
                     Modifier
                         .size(if (ui.recording) 24.dp else 28.dp)
                         .clip(CircleShape)
-                        .background(TodayRed),
+                        .background(tc.red),
                 )
             }
         }
@@ -821,16 +903,16 @@ internal fun TodayShutterRow(
                 Box(
                     Modifier
                         .size(29.dp)
-                        .border(2.2.dp, Color(0xFF333333), RoundedCornerShape(4.5.dp)),
+                        .border(2.2.dp, tc.printInk, RoundedCornerShape(4.5.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("印", color = Color(0xFF333333), fontSize = fixedSp(17f), fontWeight = FontWeight.Bold)
+                    Text("印", color = tc.printInk, fontSize = fixedSp(17f), fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(9.dp))
                 // 显式行高：不继承主题 LocalTextStyle 的 lineHeight（否则标签行盒 ~24dp，印框被顶高、间距拉大）
                 Text(
                     I18n.t("水印"),
-                    color = Color(0xFF444444),
+                    color = tc.printLabel,
                     style = TextStyle(fontSize = fixedSp(12f), lineHeight = fixedSp(14f)),
                 )
             }
@@ -852,6 +934,7 @@ internal fun TodayBottomTabs(
     onPuzzle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tc = todayColors()
     val tabs = listOf(
         "edit" to I18n.t("照片编辑"),
         "video" to I18n.t("视频"),
@@ -890,9 +973,9 @@ internal fun TodayBottomTabs(
                         label,
                         fontSize = fixedSp(14.5f),
                         color = when {
-                            sel -> Color(0xFF111111)
-                            puzzle -> TodayTabBlue
-                            else -> TodaySubInk
+                            sel -> tc.tabSelected
+                            puzzle -> tc.tabBlue
+                            else -> tc.subInk
                         },
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
@@ -904,7 +987,7 @@ internal fun TodayBottomTabs(
                             .size(5.dp)
                             .offset(y = (-6).dp)
                             .clip(CircleShape)
-                            .background(if (sel) Color(0xFF111111) else Color.Transparent),
+                            .background(if (sel) tc.tabSelected else Color.Transparent),
                     )
                 }
             }
@@ -933,10 +1016,11 @@ internal fun TodayBottomBar(
     onShutter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tc = todayColors()
     Column(
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(tc.bottomBarBg)
             .navigationBarsPadding(),
     ) {
         TodaySyncBar(

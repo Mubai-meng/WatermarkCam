@@ -85,13 +85,7 @@ import kotlin.math.roundToInt
  * 对标规格见 ref/apk_analysis/UI_SPEC.md §2。
  */
 
-private val WmInk = Color(0xFF1A1A1A)
-private val WmSubInk = Color(0xFF848484)
-private val WmBlue = Color(0xFF0093FF)
-private val WmBlueBg = Color(0xFFEAF5FF)
-private val WmGreen = Color(0xFF07C160)
-private val WmCardBg = Color(0xFF8C9099)
-private val WmChipBg = Color(0xFFF4F5F7)
+// 配色统一走 TodayPalette.kt 的 todayColors()：浅色对齐原版，暗色随应用主题。
 
 private enum class WmTab { TEAM, MINE }
 
@@ -111,6 +105,7 @@ internal fun TodayWatermarkSheet(
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
+    val tc = todayColors()
     BackHandler(onBack = onDismiss)
 
     var tab by remember { mutableStateOf(WmTab.MINE) }
@@ -155,7 +150,7 @@ internal fun TodayWatermarkSheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.86f)
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                .background(Color.White)
+                .background(tc.sheetBg)
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
             // ---- 头部 ----
@@ -177,7 +172,7 @@ internal fun TodayWatermarkSheet(
                     Icon(
                         Icons.Default.Block,
                         contentDescription = I18n.t("关闭全部水印字段"),
-                        tint = WmInk,
+                        tint = tc.ink,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -200,7 +195,7 @@ internal fun TodayWatermarkSheet(
                     Icon(
                         Icons.Default.Close,
                         contentDescription = I18n.t("关闭"),
-                        tint = WmInk,
+                        tint = tc.ink,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -221,14 +216,14 @@ internal fun TodayWatermarkSheet(
                                 .width(196.dp)
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(WmChipBg)
+                                .background(tc.chipBg)
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 Icons.Default.Search,
                                 contentDescription = null,
-                                tint = WmSubInk,
+                                tint = tc.subInk,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
@@ -236,7 +231,7 @@ internal fun TodayWatermarkSheet(
                                 if (query.isEmpty()) {
                                     Text(
                                         I18n.t("搜水印，行业/公司/品牌"),
-                                        color = Color(0xFF9A9AA0),
+                                        color = tc.muted,
                                         fontSize = 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -246,8 +241,8 @@ internal fun TodayWatermarkSheet(
                                     value = query,
                                     onValueChange = { query = it },
                                     singleLine = true,
-                                    textStyle = TextStyle(color = WmInk, fontSize = 13.sp),
-                                    cursorBrush = SolidColor(WmBlue),
+                                    textStyle = TextStyle(color = tc.ink, fontSize = 13.sp),
+                                    cursorBrush = SolidColor(tc.sheetBlue),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -255,7 +250,7 @@ internal fun TodayWatermarkSheet(
                                 Icon(
                                     Icons.Default.Close,
                                     contentDescription = I18n.t("清空"),
-                                    tint = WmSubInk,
+                                    tint = tc.subInk,
                                     modifier = Modifier
                                         .size(16.dp)
                                         .clip(CircleShape)
@@ -266,7 +261,7 @@ internal fun TodayWatermarkSheet(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             I18n.t("取消"),
-                            color = WmSubInk,
+                            color = tc.subInk,
                             fontSize = 14.sp,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -281,7 +276,7 @@ internal fun TodayWatermarkSheet(
                             Modifier
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .border(1.dp, Color(0xFFE3E5E8), RoundedCornerShape(6.dp))
+                                .border(1.dp, tc.border, RoundedCornerShape(6.dp))
                                 .clickable { searchOpen = true }
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -289,11 +284,11 @@ internal fun TodayWatermarkSheet(
                             Icon(
                                 Icons.Default.Search,
                                 contentDescription = null,
-                                tint = WmSubInk,
+                                tint = tc.subInk,
                                 modifier = Modifier.size(17.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(I18n.t("搜水印"), color = WmInk, fontSize = 14.sp)
+                            Text(I18n.t("搜水印"), color = tc.ink, fontSize = 14.sp)
                         }
                         Spacer(Modifier.width(8.dp))
                         Row(
@@ -353,7 +348,7 @@ internal fun TodayWatermarkSheet(
                 WmTab.MINE -> {
                     if (filtered.isEmpty()) {
                         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Text(I18n.t("没有找到匹配的水印"), color = WmSubInk, fontSize = 14.sp)
+                            Text(I18n.t("没有找到匹配的水印"), color = tc.subInk, fontSize = 14.sp)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -383,7 +378,7 @@ internal fun TodayWatermarkSheet(
                     val entries = projects.projects
                     if (entries.isEmpty()) {
                         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Text(I18n.t("还没有团队水印"), color = WmSubInk, fontSize = 14.sp)
+                            Text(I18n.t("还没有团队水印"), color = tc.subInk, fontSize = 14.sp)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -416,18 +411,18 @@ internal fun TodayWatermarkSheet(
                 Modifier
                     .size(92.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFE9EDF2))
-                    .border(1.dp, Color.White, RoundedCornerShape(10.dp))
+                    .background(tc.promoCardBg)
+                    .border(1.dp, tc.promoCardBorder, RoundedCornerShape(10.dp))
                     .clickable(onClick = onFeatured),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(I18n.t("精选模板"), color = WmInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(I18n.t("精选模板"), color = tc.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(WmInk)
+                        .background(tc.promoBarBg)
                         .padding(start = 8.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -445,7 +440,7 @@ internal fun TodayWatermarkSheet(
                     .align(Alignment.TopEnd)
                     .offset(x = 4.dp, y = (-4).dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE5484D))
+                    .background(tc.red)
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
                 Text(I18n.t("新"), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -456,6 +451,7 @@ internal fun TodayWatermarkSheet(
 
 @Composable
 private fun WmTabItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    val tc = todayColors()
     Column(
         Modifier
             .clip(RoundedCornerShape(6.dp))
@@ -466,7 +462,7 @@ private fun WmTabItem(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             label,
             fontSize = 17.sp,
-            color = if (selected) WmInk else WmSubInk,
+            color = if (selected) tc.ink else tc.subInk,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
         Spacer(Modifier.height(3.dp))
@@ -475,7 +471,7 @@ private fun WmTabItem(label: String, selected: Boolean, onClick: () -> Unit) {
                 .width(22.dp)
                 .height(3.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) WmBlue else Color.Transparent),
+                .background(if (selected) tc.sheetBlue else Color.Transparent),
         )
     }
 }
@@ -487,18 +483,19 @@ private fun WmChip(
     trailingDropdown: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val tc = todayColors()
     Row(
         Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (active) WmBlueBg else WmChipBg)
+            .background(if (active) tc.blueBg else tc.chipBg)
             .clickable(onClick = onClick)
             .padding(start = 10.dp, end = if (trailingDropdown) 4.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text,
-            color = if (active) WmBlue else WmInk,
+            color = if (active) tc.sheetBlue else tc.ink,
             fontSize = 14.sp,
             maxLines = 1,
         )
@@ -506,7 +503,7 @@ private fun WmChip(
             Icon(
                 Icons.Default.ArrowDropDown,
                 contentDescription = null,
-                tint = if (active) WmBlue else WmSubInk,
+                tint = if (active) tc.sheetBlue else tc.subInk,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -522,6 +519,7 @@ private fun WmCard(
     onShare: (() -> Unit)?,
     thumb: @Composable () -> Unit,
 ) {
+    val tc = todayColors()
     Column(
         Modifier
             .fillMaxWidth()
@@ -533,7 +531,7 @@ private fun WmCard(
                 .fillMaxWidth()
                 .aspectRatio(1.62f)
                 .clip(RoundedCornerShape(8.dp))
-                .background(WmCardBg),
+                .background(tc.thumbBg),
         ) {
             Box(
                 Modifier
@@ -545,7 +543,7 @@ private fun WmCard(
             }
             if (selected) {
                 // 蓝描边压在缩略图之上
-                Box(Modifier.matchParentSize().border(2.dp, WmBlue, RoundedCornerShape(8.dp)))
+                Box(Modifier.matchParentSize().border(2.dp, tc.sheetBlue, RoundedCornerShape(8.dp)))
                 Row(
                     Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -555,7 +553,7 @@ private fun WmCard(
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(WmGreen)
+                                .background(tc.sheetGreen)
                                 .clickable(onClick = onShare)
                                 .padding(horizontal = 7.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -573,7 +571,7 @@ private fun WmCard(
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(WmBlue)
+                            .background(tc.sheetBlueSolid)
                             .clickable(onClick = onEdit)
                             .padding(horizontal = 7.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -593,7 +591,7 @@ private fun WmCard(
         Spacer(Modifier.height(6.dp))
         Text(
             name,
-            color = WmInk,
+            color = tc.ink,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,

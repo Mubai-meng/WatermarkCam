@@ -5,6 +5,7 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.media.CamcorderProfile
 import android.media.MediaRecorder
 import android.os.Build
@@ -624,9 +625,62 @@ class CameraEngine(
         return camera != null
     }
 
-    fun setFlashMode(mode: Int) {
+    /**
+     * 夜景档当前由成片算法兜底提亮（没有低光增强硬件支持时）。拍照时按快门瞬间的值决定
+     * 是否对成片调用 [NightEnhancer]。
+     */
+    @Volatile
+    var nightSoftwareActive: Boolean = false
+        private set
+
+    /**
+     * 闪光灯档位：0 关闭 / 1 自动 / 2 打开 / 3 常亮 / 4 夜景。
+     * 打开 = 拍照瞬间闪光；常亮 = 手电筒持续点亮。
+     * 夜景（v0.6.82，对齐今日水印相机「任意设备可选」）三级兜底：
+     * 1) 低光增强（CameraX LowLightBoost）；
+     * 2) 设备申报了夜景场景模式则下发 CONTROL_SCENE_MODE_NIGHT；
+     * 3) 以上都没有时 [nightSoftwareActive]=true，成片解码后单帧提亮。
+     */
+    fun setFlashMode(flashIndex: Int) {
+        val mode = when (flashIndex) {
+            1 -> ImageCapture.FLASH_MODE_AUTO
+            2 -> ImageCapture.FLASH_MODE_ON
+            else -> ImageCapture.FLASH_MODE_OFF
+        }
         imageCapture?.flashMode = mode
-        camera?.cameraControl?.enableTorch(mode == ImageCapture.FLASH_MODE_ON)
+        val control = camera?.cameraControl
+        runCatching { control?.enableTorch(flashIndex == 3) }
+        val night = flashIndex == 4
+        val lowLightSupported = camera?.cameraInfo?.isLowLightBoostSupported == true
+        if (lowLightSupported) {
+            runCatching { control?.enableLowLightBoostAsync(night) }
+        }
+        if (supportsNightScene()) applySceneNight(night && !lowLightSupported)
+        nightSoftwareActive = night && !lowLightSupported
+    }
+
+    /** 设备申报的场景模式里是否有 NIGHT（低光增强不可用时的第二级兜底） */
+    private fun supportsNightScene(): Boolean = runCatching {
+        val info = camera?.cameraInfo ?: return@runCatching false
+        val modes = Camera2CameraInfo.from(info)
+            .getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_SCENE_MODES)
+            ?: return@runCatching false
+        modes.contains(CaptureRequest.CONTROL_SCENE_MODE_NIGHT)
+    }.getOrDefault(false)
+
+    private fun applySceneNight(enabled: Boolean) {
+        val cam = camera ?: return
+        runCatching {
+            val options = androidx.camera.camera2.interop.CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_SCENE_MODE,
+                    if (enabled) CaptureRequest.CONTROL_SCENE_MODE_NIGHT
+                    else CaptureRequest.CONTROL_SCENE_MODE_DISABLED,
+                )
+                .build()
+            androidx.camera.camera2.interop.Camera2CameraControl.from(cam.cameraControl)
+                .addCaptureRequestOptions(options)
+        }
     }
 
     /**

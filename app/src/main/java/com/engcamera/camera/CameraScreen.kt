@@ -61,9 +61,12 @@ import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FaceRetouchingNatural
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOff
@@ -224,7 +227,8 @@ fun CameraScreen(
         touchBlocked = false
     }
 
-    // 系统栏和操作栏只跟随应用主题，切换画幅时不改图标的明暗。
+    // 系统栏和操作栏只跟随应用主题（v0.6.84：今日主界面已整套适配暗色，不再单独固定）。
+    // 切换画幅不改图标的明暗。
     val darkTheme = LocalAppDarkTheme.current
     DisposableEffect(darkTheme) {
         val style =
@@ -426,6 +430,12 @@ fun CameraScreen(
             // 今日水印风格水印面板 / 编辑水印面板（Phase 2/3）
             var showWatermarkSheet by remember { mutableStateOf(false) }
             var showEditWatermarkSheet by remember { mutableStateOf(false) }
+            // v0.6.81：闪光灯选择面板 / 选择地点面板
+            var showFlashMenu by remember { mutableStateOf(false) }
+            var showPlacePicker by remember { mutableStateOf(false) }
+            // v0.6.85：美颜 / 滤镜面板（设置抽屉「美颜」入口）
+            var showBeautyPanel by remember { mutableStateOf(false) }
+            androidx.activity.compose.BackHandler(enabled = showBeautyPanel) { showBeautyPanel = false }
             // ---------- 主页左右滑动（v0.6.55，用户需求 2026-12-04） ----------
             // 下半区（快门那一带的黑色 UI）往左滑 = 跟手拉出设置抽屉；往右滑 = 跟手
             // 拉出水印编辑器（从屏幕左缘滑入，不再是凭空闪现）。
@@ -636,6 +646,9 @@ fun CameraScreen(
             val frontMirror by vm.frontMirror.collectAsState()
             val backMirror by vm.backMirror.collectAsState()
             val previewFlip = if (ui.frontCamera) frontMirror else backMirror
+            // 美颜 / 滤镜实时取景（v0.6.86）：单独小组件订阅设置，拖动滑杆只重组它，
+            // 不会带着整页 CameraScreen 重组；效果挂在 PreviewView 上，不覆盖水印浮层。
+            BeautyLivePreview(previewView, vm)
             // 全屏水印面板的预览背景必须取**当前取景器画面**（v0.6.57，用户需求
             // 2026-12-05 第二次指出"还是没有用取景框预览"）：面板打开的那一刻截一帧，
             // 与进水印编辑器同一条路径（EditorBackdrop）。相机暂停中（确认/标注）截不到
@@ -1035,7 +1048,7 @@ fun CameraScreen(
                         TodayTopBar(
                             ui = ui,
                             onMenu = { showSettings = true },
-                            onFlash = { vm.cycleFlash() },
+                            onFlash = { showFlashMenu = true },
                             onVerify = { vm.showToast(I18n.t("照片验真功能暂未接入")) },
                             onVip = { vm.showToast(I18n.t("VIP 会员功能暂未接入")) },
                             onSwitchCamera = { vm.flipCamera() },
@@ -1052,15 +1065,17 @@ fun CameraScreen(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(onClick = { vm.cycleFlash() }) {
+                            IconButton(onClick = { showFlashMenu = true }) {
                                 Icon(
                                     imageVector = when (ui.flashIndex) {
-                                        1 -> Icons.Default.FlashOn
-                                        2 -> Icons.Default.FlashAuto
+                                        FLASH_MODE_AUTO -> Icons.Default.FlashAuto
+                                        FLASH_MODE_ON -> Icons.Default.FlashOn
+                                        FLASH_MODE_TORCH -> Icons.Default.FlashlightOn
+                                        FLASH_MODE_NIGHT -> Icons.Default.DarkMode
                                         else -> Icons.Default.FlashOff
                                     },
                                     contentDescription = I18n.t("闪光灯"),
-                                    tint = if (ui.flashIndex == 0) {
+                                    tint = if (ui.flashIndex == FLASH_MODE_OFF) {
                                         MaterialTheme.colorScheme.onSurface
                                     } else {
                                         MaterialTheme.colorScheme.primary
@@ -1198,8 +1213,15 @@ fun CameraScreen(
                             effective to dynamic
                         }
                         val editWatermark = {
-                            EditorBackdrop.capture(previewView, mirrored = previewFlip)
-                            openEditorPanel()
+                            // v0.6.82：点预览水印 → 今日水印相机同款「编辑水印」面板（与「印 → 编辑」
+                            // 同一入口，布局对齐：标题+搜索+关闭、字段开关行、底部「设置/另存为」+「完成」）。
+                            // 拍后确认/添加水印页没有今日水印主界面框架，仍进完整编辑器。
+                            if (todayHome) {
+                                showEditWatermarkSheet = true
+                            } else {
+                                EditorBackdrop.capture(previewView, mirrored = previewFlip)
+                                openEditorPanel()
+                            }
                         }
                         val ar = ui.frameRatio.portraitAspect
                         val footer = if (below) rememberPhotoFooter(
@@ -1238,12 +1260,21 @@ fun CameraScreen(
                                 ui = ui,
                                 vm = vm,
                                 onLocate = {
-                                    locationPermLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        ),
-                                    )
+                                    val fine = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.ACCESS_FINE_LOCATION,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    val coarse = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (!fine && !coarse) {
+                                        locationPermLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            ),
+                                        )
+                                    }
+                                    showPlacePicker = true
                                 },
                             )
                             if (delayRemaining > 0) DelayCountdownOverlay(delayRemaining)
@@ -1688,6 +1719,11 @@ fun CameraScreen(
                     showSettings = false
                     openFullScreenDialog()
                 },
+                // 美颜 / 滤镜面板（v0.6.85）：同上先收抽屉，面板贴底浮在实时取景上
+                onOpenBeauty = {
+                    showSettings = false
+                    showBeautyPanel = true
+                },
                 // 抽屉位移进度由主页左滑手势实时驱动（0=展开、1=收起）
                 dragFraction = { drawerFraction.value },
                 // 展开状态下向右拖 = 跟手关闭（v0.6.59，用户需求 2026-12-06）
@@ -1726,6 +1762,47 @@ fun CameraScreen(
                         vm.setDelaySeconds(it)
                         showDelayDialog = false
                     },
+                )
+            }
+
+            // 闪光灯选择面板（v0.6.81）：点击闪光灯不再循环切换，改为从面板选档。
+            // 全屏透明层接收外部点击收起；面板贴在顶栏下方（状态栏下 46dp）。
+            if (showFlashMenu) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { showFlashMenu = false },
+                ) {
+                    TodayFlashMenu(
+                        selected = ui.flashIndex,
+                        onSelect = { index ->
+                            vm.selectFlash(index)
+                            showFlashMenu = false
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(start = 12.dp, end = 12.dp, top = 46.dp)
+                            .fillMaxWidth(),
+                    )
+                }
+            }
+
+            // 选择地点面板（v0.6.81）：预览框右下角定位按钮进入
+            if (showPlacePicker) {
+                PlacePickerSheet(vm = vm, onDismiss = { showPlacePicker = false })
+            }
+
+            // 美颜 / 滤镜面板（v0.6.85）：对齐今日水印相机，贴在实时取景底部
+            if (showBeautyPanel) {
+                BeautyPanel(
+                    vm = vm,
+                    previewView = previewView,
+                    mirrored = previewFlip,
+                    onDismiss = { showBeautyPanel = false },
                 )
             }
         }
@@ -1818,6 +1895,8 @@ internal fun SettingsDrawer(
     onDismiss: () -> Unit,
     onOpenDelayDialog: () -> Unit = {},
     onOpenFullScreenWatermark: () -> Unit = {},
+    /** 美颜面板入口（v0.6.85）：先收抽屉再打开底部美颜面板 */
+    onOpenBeauty: () -> Unit = {},
     /**
      * 抽屉收起进度（v0.6.55）：0 = 完全展开，1 = 完全收起（滑出屏幕右侧）。
      * 主页下半区左滑时由手指位移实时驱动，松手后由调用方动画收敛——抽屉因此"跟手"。
@@ -1845,6 +1924,8 @@ internal fun SettingsDrawer(
     val levelGauge by vm.levelGauge.collectAsState()
     // 全屏水印（v0.6.55）：顶部卡片激活态
     val fullScreenWatermark by vm.fullScreenWatermark.collectAsState()
+    // 美颜与滤镜（v0.6.85）：常用功能卡片激活态
+    val beautySettings by vm.beautySettings.collectAsState()
     // 前后摄镜像（v0.6.52，用户需求 2026-12-03）：存储设置组内两个开关
     val frontMirror by vm.frontMirror.collectAsState()
     val backMirror by vm.backMirror.collectAsState()
@@ -2175,7 +2256,14 @@ internal fun SettingsDrawer(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    repeat(3) { Spacer(Modifier.weight(1f)) }
+                    SettingsFeatureCard(
+                        icon = Icons.Default.FaceRetouchingNatural,
+                        label = I18n.t("美颜"),
+                        active = beautySettings.active,
+                        onClick = onOpenBeauty,
+                        modifier = Modifier.weight(1f),
+                    )
+                    repeat(2) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(16.dp))
 
@@ -2917,6 +3005,19 @@ private fun ViewfinderGuides(
             }
         }
     }
+}
+
+/**
+ * 美颜 / 滤镜实时取景（v0.6.86，用户需求 2026-12-27）：订阅 [CameraViewModel.beautySettings]，
+ * 把当前设置套到取景器 [PreviewView] 上（见 [BeautyPreviewController]）。
+ * 单独拆成一个无 UI 的小组件：滑杆拖动时只有它重组，不带着整页重组。
+ */
+@Composable
+private fun BeautyLivePreview(previewView: PreviewView, vm: CameraViewModel) {
+    val settings by vm.beautySettings.collectAsState()
+    val controller = remember(previewView) { BeautyPreviewController(previewView) }
+    LaunchedEffect(controller, settings) { controller.update(settings) }
+    DisposableEffect(controller) { onDispose { controller.release() } }
 }
 
 /** 拍摄预览区与成片比例一致，水印和对焦使用同一坐标系。 */

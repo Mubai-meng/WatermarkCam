@@ -2,7 +2,7 @@
   <img src="screenshots/icon.png" width="120" alt="engCamera 图标" />
 </p>
 
-<h1 align="center">engCamera · 工程水印相机 · engineering Camera</h1>
+<h1 align="center">engCamera · 自由水印相机 · engineering Camera</h1>
 
 <p align="center">
   <a href="https://dl.mlmm.eu.org/releases/v0.6.74/engCamera-v0.6.74-379.apk?sha256=3bef49f6b6798074b24d6b1a19fb60241850246d239ccdc64cc98bee1fd3ad9b">⬇️ 下载安卓版 v0.6.74（Cloudflare 镜像）</a>

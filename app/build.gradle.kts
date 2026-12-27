@@ -18,8 +18,13 @@ android {
         applicationId = "com.engcamera"
         minSdk = 24
         targetSdk = 36
-        versionCode = 385
-        versionName = "0.6.80"
+        versionCode = 392
+        versionName = "0.6.87"
+
+        // 自 v0.6.87 起只打 64 位包：仅保留 arm64-v8a 原生库，不再打包 32 位 / x86
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

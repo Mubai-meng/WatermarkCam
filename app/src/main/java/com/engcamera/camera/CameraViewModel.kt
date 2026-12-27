@@ -1,7 +1,9 @@
 package com.engcamera.camera
 
+import android.Manifest
 import android.app.Application
 import android.content.ClipData
+import android.content.pm.PackageManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -15,6 +17,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoRecordEvent
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.engcamera.EngCameraApp
@@ -25,8 +28,10 @@ import com.engcamera.data.hasVisibleFields
 import com.engcamera.data.FrameRatio
 import com.engcamera.data.ThemeMode
 import com.engcamera.data.WatermarkState
+import com.engcamera.data.PlaceHistoryEntry
 import com.engcamera.data.WatermarkField
 import com.engcamera.location.LocationSource
+import com.engcamera.util.PlaceSearch
 import com.engcamera.scan.BarcodeAnalyzer
 import com.engcamera.plugin.QrPluginManager
 import com.engcamera.plugin.QrStatus
@@ -41,6 +46,7 @@ import com.engcamera.watermark.CollageRenderer
 import com.engcamera.watermark.WatermarkRenderer
 import com.engcamera.watermark.PhotoFooter
 import com.engcamera.data.FullScreenWatermark
+import com.engcamera.data.BeautySettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,9 +67,16 @@ import java.util.Date
 import java.util.Locale
 import com.engcamera.i18n.I18n
 
+// 闪光灯档位（与今日水印风格选择面板一致）
+const val FLASH_MODE_OFF = 0
+const val FLASH_MODE_AUTO = 1
+const val FLASH_MODE_ON = 2
+const val FLASH_MODE_TORCH = 3
+const val FLASH_MODE_NIGHT = 4
+
 data class CameraUiState(
-    /** 0 关 / 1 开 / 2 自动 */
-    val flashIndex: Int = 0,
+    /** 0 关闭 / 1 自动 / 2 打开 / 3 常亮 / 4 夜景 */
+    val flashIndex: Int = FLASH_MODE_OFF,
     val frontCamera: Boolean = false,
     val videoMode: Boolean = false,
     val frameRatio: FrameRatio = FrameRatio.STANDARD,
@@ -1206,6 +1219,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
 
     fun setLevelGauge(value: Boolean) = container.repository.setLevelGauge(value)
 
+    /** 美颜与滤镜（v0.6.85）：设置抽屉「美颜」入口打开今日水印同款面板，保存阶段套用到成片 */
+    val beautySettings: StateFlow<BeautySettings> = container.repository.beautySettings
+
+    fun setBeautySettings(value: BeautySettings) = container.repository.setBeautySettings(value)
+
     /** 全屏水印（v0.6.55，用户需求 2026-12-04）：整幅平铺的斜向底纹文字，默认关 */
     val fullScreenWatermark: StateFlow<com.engcamera.data.FullScreenWatermark> =
         container.repository.fullScreenWatermark
@@ -1725,19 +1743,86 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     }
 
     // ---------- 闪光灯 ----------
-    fun cycleFlash() {
-        val next = (_ui.value.flashIndex + 1) % 3
-        _ui.update { it.copy(flashIndex = next) }
-        setFlashMode(next)
+    /**
+     * 用户从闪光灯选择面板选定档位（不再循环切换）。
+     * v0.6.82：夜景不再因设备不支持低光增强而拒绝——无硬件低光增强时由引擎回退到
+     * 夜景场景模式 / 成片单帧提亮，任何设备都能选、都有可见效果。
+     */
+    fun selectFlash(index: Int) {
+        if (index !in FLASH_MODE_OFF..FLASH_MODE_NIGHT) return
+        _ui.update { it.copy(flashIndex = index) }
+        setFlashMode(index)
     }
 
     private fun setFlashMode(index: Int) {
-        val mode = when (index) {
-            1 -> androidx.camera.core.ImageCapture.FLASH_MODE_ON
-            2 -> androidx.camera.core.ImageCapture.FLASH_MODE_AUTO
-            else -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
+        engine?.setFlashMode(index)
+    }
+
+    // ---------- 拍摄页「选择地点」面板 ----------
+    val placeHistory: StateFlow<List<PlaceHistoryEntry>> = container.repository.placeSearchHistory
+    val placeFavorites: StateFlow<List<PlaceHistoryEntry>> = container.repository.placeFavorites
+    val placeCoordinates: StateFlow<Pair<Double, Double>> = locationSource.coordinates
+    val placeAddressParts: StateFlow<com.engcamera.data.AddressParts> = locationSource.addressParts
+
+    /** 与编辑器一致：定位关闭或失去权限时，不用缓存坐标搜索附近。 */
+    fun currentSearchCoords(): Pair<Double, Double> {
+        if (locationSource.serviceDisabled.value || locationSource.permissionDenied.value) return 0.0 to 0.0
+        val app = getApplication<Application>()
+        fun granted(permission: String) =
+            ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
+        return if (granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        ) placeCoordinates.value else 0.0 to 0.0
+    }
+
+    suspend fun searchPlaces(
+        query: String,
+        localOnly: Boolean,
+        onPartial: (List<PlaceSearch.Result>) -> Unit,
+    ): List<PlaceSearch.Result> = PlaceSearch.search(
+        query = query,
+        near = currentSearchCoords(),
+        context = getApplication<Application>(),
+        localOnly = localOnly,
+        onPartial = onPartial,
+    )
+
+    suspend fun nearbyPlaces(): List<PlaceSearch.Result> =
+        PlaceSearch.nearby(currentSearchCoords())
+
+    /** 选定地点：写入位置字段的已选地址（锁定到该地点），并记入地点历史。 */
+    fun applyPickedLocation(result: PlaceSearch.Result) {
+        val parts = result.parts.takeIf { it.hasStructured() || it.hasCoords() || it.rawLine.isNotBlank() }
+        container.repository.update { s ->
+            s.copy(fields = s.fields.map {
+                if (it.type == FieldType.LOCATION) it.copy(
+                    value = result.text,
+                    pickedAddress = parts,
+                    customCoordinates = null,
+                    enabled = true,
+                ) else it
+            })
         }
-        engine?.setFlashMode(mode)
+        container.repository.rememberPlaceSearch(PlaceHistoryEntry(result.text, parts))
+    }
+
+    /** 解除地点锁定：位置字段恢复跟随实时定位。 */
+    fun clearPickedLocation() {
+        container.repository.update { s ->
+            s.copy(fields = s.fields.map {
+                if (it.type == FieldType.LOCATION) it.copy(value = "", pickedAddress = null) else it
+            })
+        }
+    }
+
+    fun togglePlaceFavorite(result: PlaceSearch.Result) {
+        val parts = result.parts.takeIf { it.hasStructured() || it.hasCoords() || it.rawLine.isNotBlank() }
+        container.repository.togglePlaceFavorite(PlaceHistoryEntry(result.text, parts))
+    }
+
+    /** 面板「刷新」：重新取一次高精度位置，列表随坐标流自动重查。 */
+    fun refreshPickLocation() {
+        container.locationSource.refreshNow()
     }
 
     // ---------- 前后摄 ----------
@@ -1852,6 +1937,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val capturedState = watermark.value.let { if (it.followGravity) it.copy(rotationDeg = captureRoll.toFloat()) else it }
         // 成片镜像（v0.6.52）：按快门瞬间的镜头与开关定格，之后改设置不影响这张
         val mirror = mirrorFor(e.frontCamera)
+        // 夜景软件兜底（v0.6.82）：无低光增强硬件的设备按快门瞬间的档位给成片单帧提亮
+        val nightEnhance = e.nightSoftwareActive
+        // 美颜与滤镜（v0.6.85）：按快门瞬间的设置定格，之后改面板不影响这张
+        val beauty = container.repository.beautySettings.value.clamped()
         val file = File(context.cacheDir, "photo_${System.currentTimeMillis()}.jpg")
         e.takePhoto(file) { ok ->
             if (!ok) {
@@ -1871,7 +1960,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                 // 手动点保存（快门变下载图标）才写相册；X 丢弃
                 viewModelScope.launch(Dispatchers.IO) {
                     runCatching {
-                        val upright = decodeUpright(file, mirror = mirror)
+                        val upright = decodeUpright(
+                            file, mirror = mirror, nightEnhance = nightEnhance, beauty = beauty,
+                        )
                         confirmTempFile = file
                         // 按下快门定格：水印状态/时间/位置冻结（用户拍板 2026-10-16），
                         // 工具跨照片记忆不重置
@@ -1899,7 +1990,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             _ui.update { it.copy(shutterTick = it.shutterTick + 1) }
             viewModelScope.launch(Dispatchers.IO) {
                 try {
-                    burnAndSave(file, frameRotation, mirror, capturedState, capturedValues)
+                    burnAndSave(file, frameRotation, mirror, capturedState, capturedValues, nightEnhance, beauty)
                     withContext(Dispatchers.Main.immediate) { container.repository.onPhotoSaved(captureProject, capturedState) }
                     _ui.update { it.copy(capturing = false) }
                     _mediaVersion.value += 1
@@ -1919,7 +2010,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
      * 与「前摄镜像/后摄镜像」开关决定——取景器在 View 层翻，成片必须同样翻，
      * 两边方向才一致（CameraX 的 ImageCapture 不支持镜像，只能在这里做）。
      */
-    private fun decodeUpright(tempFile: File, mirror: Boolean = false): Bitmap {
+    private fun decodeUpright(
+        tempFile: File,
+        mirror: Boolean = false,
+        nightEnhance: Boolean = false,
+        beauty: BeautySettings = BeautySettings(),
+    ): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
         var sample = 1
@@ -1932,14 +2028,27 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val deg = MediaSaver.exifDegrees(tempFile.absolutePath)
         // 旋转与镜像合成一个矩阵：先按 EXIF 转正，再水平翻转（顺序不影响结果——
         // 镜像与旋转可交换，但写在同一个矩阵里省一次全图拷贝）
-        if (deg == 0 && !mirror) return src
-        val m = Matrix().apply {
-            if (deg != 0) postRotate(deg.toFloat())
-            if (mirror) postScale(-1f, 1f)
+        val upright = if (deg == 0 && !mirror) src else {
+            val m = Matrix().apply {
+                if (deg != 0) postRotate(deg.toFloat())
+                if (mirror) postScale(-1f, 1f)
+            }
+            Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true).also {
+                if (it !== src) src.recycle()
+            }
         }
-        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true).also {
-            if (it != src) src.recycle()
+        // 美颜 / 滤镜（v0.6.85）：磨皮、美白、瘦脸与调色在烧录水印之前完成；失败原样返回
+        var styled = upright
+        if (beauty.active) {
+            val adjusted = BeautyProcessor.apply(styled, beauty)
+            if (adjusted !== styled) styled.recycle()
+            styled = adjusted
         }
+        if (!nightEnhance) return styled
+        // 夜景算法兜底（v0.6.82）：伽马抬升暗部 + 轻微饱和度补偿；失败原样返回
+        val enhanced = NightEnhancer.enhance(styled)
+        if (enhanced !== styled) styled.recycle()
+        return enhanced
     }
 
     // ---------- 拍照后确认：标注与保存 ----------
@@ -2256,8 +2365,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         mirror: Boolean,
         effective: WatermarkState,
         capturedValues: DynamicValues,
+        nightEnhance: Boolean = false,
+        beauty: BeautySettings = BeautySettings(),
     ) {
-        val upright = decodeUpright(tempFile, mirror = mirror)
+        val upright = decodeUpright(tempFile, mirror = mirror, nightEnhance = nightEnhance, beauty = beauty)
         // 水印全关时成片=原图：只保存一张（即使"保存原图"开着也不重复存两张）；
         // 但防伪码或品牌角标开着时仍须走烧录路径（右下角要印东西）。
         // v0.6.63：图片水印也是水印——只剩图片字段时同样必须烧录

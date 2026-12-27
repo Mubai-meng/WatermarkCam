@@ -80,6 +80,10 @@ class WatermarkRepository(private val context: Context) {
     // v1 只保存文本，首次增删时迁移为带结构化地址的 v2。
     private val legacyPlaceHistoryKey = stringPreferencesKey("place_search_history_v1")
     private val placeSearchHistoryKey = stringPreferencesKey("place_search_history_v2")
+    // 拍摄页「选择地点」面板的常去地点（星标收藏，v0.6.81）
+    private val placeFavoritesKey = stringPreferencesKey("place_favorites_v1")
+    // 美颜与滤镜设置（v0.6.85，设置抽屉「美颜」面板）："磨皮,美白,瘦脸,滤镜,滤镜强度"
+    private val beautySettingsKey = stringPreferencesKey("beauty_settings_v1")
     // 确认页水印编辑引导气泡「不再提示」（v0.6.56，用户需求 2026-12-05）
     private val editHintDismissedKey = booleanPreferencesKey("confirm_edit_hint_dismissed")
     // 图片水印「旋转缩放」拉杆的引导气泡「不再提示」（v0.6.62，用户需求 2026-12-09）
@@ -206,6 +210,36 @@ class WatermarkRepository(private val context: Context) {
                 it[placeSearchHistoryKey] = json.encodeToString(_placeSearchHistory.value)
                 it.remove(legacyPlaceHistoryKey)
             }
+        }
+    }
+
+    /** 常去地点（星标收藏）：与搜索历史分开保存，最多 20 条。 */
+    private val _placeFavorites = MutableStateFlow<List<PlaceHistoryEntry>>(emptyList())
+    val placeFavorites: StateFlow<List<PlaceHistoryEntry>> = _placeFavorites.asStateFlow()
+
+    /** 美颜与滤镜设置（v0.6.85）：默认全关，拍照保存时套用。 */
+    private val _beautySettings = MutableStateFlow(BeautySettings())
+    val beautySettings: StateFlow<BeautySettings> = _beautySettings.asStateFlow()
+
+    fun setBeautySettings(value: BeautySettings) {
+        val v = value.clamped()
+        _beautySettings.value = v
+        val raw = "${v.smooth},${v.white},${v.slim},${v.filter},${v.filterStrength}"
+        scope.launch {
+            context.appDataStore.edit { it[beautySettingsKey] = raw }
+        }
+    }
+
+    fun togglePlaceFavorite(entry: PlaceHistoryEntry) {
+        if (entry.text.isBlank()) return
+        val key = placeFavoriteKey(entry.text, entry.parts)
+        val current = _placeFavorites.value
+        val exists = current.any { placeFavoriteKey(it.text, it.parts) == key }
+        val next = if (exists) current.filterNot { placeFavoriteKey(it.text, it.parts) == key }
+            else (current + entry).take(20)
+        _placeFavorites.value = next
+        scope.launch {
+            context.appDataStore.edit { it[placeFavoritesKey] = json.encodeToString(next) }
         }
     }
 
@@ -369,6 +403,12 @@ class WatermarkRepository(private val context: Context) {
             _placeSearchHistory.value = PlaceHistoryEntry.restore(
                 json, placePrefs[placeSearchHistoryKey], placePrefs[legacyPlaceHistoryKey],
             )
+            _placeFavorites.value = PlaceHistoryEntry.restore(json, placePrefs[placeFavoritesKey], null)
+            placePrefs[beautySettingsKey]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
+                ?.takeIf { it.size == 5 }
+                ?.let { p ->
+                    _beautySettings.value = BeautySettings(p[0], p[1], p[2], p[3], p[4]).clamped()
+                }
             // 确认页编辑引导气泡「不再提示」（v0.6.56）
             _editHintDismissed.value =
                 context.appDataStore.data.first()[editHintDismissedKey] ?: false
@@ -1500,6 +1540,14 @@ class AppContainer(context: Context) {
 
     /** 音量键→快门：由相机页组合期间注册、离开时清空（编辑器/相册页不触发） */
     var volumeKeyHandler: (() -> Boolean)? = null
+}
+
+/** 常去地点唯一键：有坐标按坐标（约 1 米精度），否则按原文。 */
+internal fun placeFavoriteKey(text: String, parts: AddressParts?): String {
+    if (parts != null && parts.hasCoords()) {
+        return String.format(java.util.Locale.US, "%.5f,%.5f", parts.lat, parts.lng)
+    }
+    return "t:" + text.trim().lowercase()
 }
 
 /** 同一地点切换显示层级仍算一条，同名异址则分别保留。 */
