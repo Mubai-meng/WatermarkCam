@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * 的换算复制两遍，一旦某处漏改，预览与成片就会错位。
  *
  * 角标内容（用户拍板 2026-11-15 = 方案 A 纯文字两行，不带图形）：
- *   第一行「工程水印」大字
+ *   第一行「今日水印」大字
  *   第二行「相机」+ 浅色圆角块「真实可验」
  *   下面紧接「防伪 <码>」行
  *
@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 object BottomMarks {
 
     /** 品牌名第一行默认值 */
-    const val DEFAULT_LINE1 = "工程水印"
+    const val DEFAULT_LINE1 = "今日水印"
 
     /** 品牌名第二行默认值（与圆角块同行） */
     const val DEFAULT_LINE2 = "相机"
@@ -45,19 +45,17 @@ object BottomMarks {
      * 两行共同的目标墨迹宽度（参考图 L1 285px / L2 286px，几乎完全相等）。
      * **两行必须等宽且右对齐**——用户需求 2026-11-15：像今日-打卡.jpg 那样两排对齐。
      */
-    private const val BADGE_W_RATIO = 0.1484f
+    private const val BADGE_W_RATIO = 0.1512f
 
     /**
      * L1 字间距（em）。
-     * 参考图 L1 字距约 19.5px/67px ≈ 0.29em，但那款字体单字宽本身不等
-     * （今60 日49 水61 印57）；我们的 Noto 是等宽 CJK（每字=字号），
-     * 照搬 0.29em 会明显显松散。0.08em 时反解出的字号 = 67.2px，
-     * 与参考图字号 67px 几乎相同，视觉密度最接近。
+     * 参考图 L1 字距约 19.5px/57px ≈ 0.34em，反解字号约 59.6px（墨高 57px）。
+     * 用较大字距 + 较小字号，才能同时贴合参考图的行宽（284px）与墨高（57px）。
      */
-    private const val L1_SPACING = 0.08f
+    private const val L1_SPACING = 0.26f
 
     /** 圆角块高度 / L2 字号（参考图 54 / 45.3 ≈ 1.19；块与「相机」同字号，视觉才齐） */
-    private const val PILL_H_PER_TEXT = 1.25f
+    private const val PILL_H_PER_TEXT = 1.20f
 
     /** 块内左右内边距 / 块高（参考图 9/54 ≈ 0.167） */
     private const val PILL_PAD_PER_H = 0.167f
@@ -66,9 +64,9 @@ object BottomMarks {
     private const val PILL_TEXT_PER_L2 = 0.98f
 
     /** L1 墨底 → L2 墨顶 22/1920 */
-    private const val L1_L2_GAP_RATIO = 0.0115f
-    /** 角标块底 → 防伪行墨顶 19/1920 */
-    private const val BADGE_CODE_GAP_RATIO = 0.0099f
+    private const val L1_L2_GAP_RATIO = 0.0132f
+    /** 角标块底 → 防伪行墨顶（参考图 17.8/1920） */
+    private const val BADGE_CODE_GAP_RATIO = 0.0093f
     /** 「相机」墨迹右缘 → 圆角块左缘 13/1920 */
     private const val LINE2_PILL_GAP_RATIO = 0.0068f
     /**
@@ -82,10 +80,13 @@ object BottomMarks {
      * 参考图从灰度反解出 alpha ≈ 0.80，色相偏浅蓝 —— 背景要能透出来，
      * 实心浅色块在照片上会像贴了张白纸。
      */
-    private const val PILL_BG = 0xCCDCE6F5.toInt()
+    private const val PILL_BG = 0xDDD9E2EC.toInt()
 
-    /** 圆角块文字色（参考图实测深墨 0x484B4F） */
-    private const val PILL_FG = 0xFF484B4F.toInt()
+    /** 圆角块文字色（参考图实测深墨） */
+    private const val PILL_FG = 0xFF3E434A.toInt()
+
+    /** 「今」字内的橙黄色小横条（参考图实测色值与相对位置） */
+    private const val JIN_DASH_COLOR = 0xFFFFC438.toInt()
 
     /**
      * 导入图片的最大宽度占画面宽比例。
@@ -122,7 +123,7 @@ object BottomMarks {
      *   「有没有图片」彻底分开：false = 右下角只有防伪条（或什么都没有）。
      * @param badgeImage 外部导入的角标图片；null 且 badgeEnabled=true = 画内置默认文字角标
      * @param rollDeg 重力角（0/±90/180）：把「重力系右下角」换算到屏幕系
-     * @param line1 角标第一行文字（空 = 默认「工程水印」）
+     * @param line1 角标第一行文字（空 = 默认「今日水印」）
      * @param line2 角标第二行文字（空 = 默认「相机」）
      * @param pill 圆角块文字（空 = 默认「真实可验」）
      * @param badgeScale 导入图片的尺寸倍率（v0.6.40 用户需求：编辑器拉杆调节，1=默认上限）
@@ -198,7 +199,7 @@ object BottomMarks {
                 val textWidth = codePaint.measureText(AntiCounterfeit.stripText(code!!))
                 if (textWidth > codeWidthLimit) codePaint.textScaleX = codeWidthLimit / textWidth
             }
-            drawCode(canvas, anchorX, anchorY, code!!, codePaint)
+            drawCode(canvas, anchorX, anchorY, code!!, codePaint, w)
         }
         canvas.restore()
         // 仅导航码的避让距离使用固定行高。品牌与防伪文字仍按实测墨迹绘制。
@@ -323,7 +324,21 @@ object BottomMarks {
 
         // ---- L1（右对齐，撑满 targetW）----
         val l1InkH = inkHeight(p1, text1)
-        drawTextInkRight(canvas, p1, text1, right, l1InkBottom - l1InkH, l1InkH)
+        val l1InkTop = l1InkBottom - l1InkH
+        val l1Left = right - paintMeasure(p1, text1)
+        drawTextInkRight(canvas, p1, text1, right, l1InkTop, l1InkH)
+        // 默认品牌文案时，在「今」字内补橙黄色小横条（与参考图成片一致）
+        if (text1 == DEFAULT_LINE1) {
+            val dashW = targetW * 0.056f
+            val dashH = l1InkH * 0.158f
+            val dashCx = l1Left + targetW * 0.109f
+            val dashTop = l1InkTop + l1InkH * 0.316f
+            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = JIN_DASH_COLOR }
+            canvas.drawRoundRect(
+                RectF(dashCx - dashW / 2f, dashTop, dashCx + dashW / 2f, dashTop + dashH),
+                dashH * 0.25f, dashH * 0.25f, dashPaint,
+            )
+        }
 
         // ---- 半透明圆角块（右端贴右留白）----
         val pillW = paintMeasure(pillTextPaint, pillText) + pillPad * 2
@@ -391,9 +406,11 @@ object BottomMarks {
     }
 
     /** 画防伪码行（沿用 AntiCounterfeit 的画笔与文案，保证与旧版完全一致） */
-    private fun drawCode(canvas: Canvas, right: Float, bottom: Float, code: String, paint: Paint) {
+    private fun drawCode(canvas: Canvas, right: Float, bottom: Float, code: String, paint: Paint, w: Float) {
         val text = AntiCounterfeit.stripText(code)
-        canvas.drawText(text, right - paint.measureText(text), bottom, paint)
+        // 参考图防伪行比品牌两行右侧再收进一点
+        val codeRight = right - w * 0.010f
+        canvas.drawText(text, codeRight - paint.measureText(text), bottom, paint)
     }
 
     // ---------- 按墨迹排版的辅助 ----------

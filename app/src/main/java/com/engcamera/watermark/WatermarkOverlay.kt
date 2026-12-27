@@ -777,7 +777,7 @@ fun WatermarkOverlay(
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clipToBounds()) {
                 WatermarkRenderer.drawFrameMarks(
                     drawContext.canvas.nativeCanvas, size.width.roundToInt(), size.height.roundToInt(),
-                    marksState, com.engcamera.util.AntiCounterfeit.PLACEHOLDER, visibleStamp,
+                    marksState, com.engcamera.util.AntiCounterfeit.previewCode(), visibleStamp,
                     roll = gravityRollDeg, badge = badgeBmp,
                 )
             }

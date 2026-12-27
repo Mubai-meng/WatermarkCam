@@ -39,7 +39,7 @@ data class CoordinateStyle(
     }
 
     internal fun format(point: WatermarkCoordinates): String? {
-        // 导入的工程或模板可能含有越界值，不能把无效值送进取整或回退到另一处定位。
+        // 导入的工作或模板可能含有越界值，不能把无效值送进取整或回退到另一处定位。
         if (point.latitude !in -90.0..90.0 || point.longitude !in -180.0..180.0) return null
         return formatValues(point.latitude, point.longitude)
     }
@@ -86,7 +86,7 @@ data class CoordinateStyle(
     }
 }
 
-/** 没有设置过格式的旧工程保留各自的数字或方位风格。 */
+/** 没有设置过格式的旧工作保留各自的数字或方位风格。 */
 internal val WatermarkStyle.coordinates: CoordinateStyle
     get() = coordinateStyle ?: when (layout) {
         "TODAY_CLOCK2", "MARK_CARD_LIGHT" -> CoordinateStyle(CoordinateFormat.DIRECTION)

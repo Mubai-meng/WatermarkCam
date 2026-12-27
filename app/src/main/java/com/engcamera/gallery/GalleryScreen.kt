@@ -131,7 +131,7 @@ internal enum class GalleryAction(val title: String, val icon: ImageVector) {
     COLLAGE("拼图", Icons.Default.GridView),
     DELETE("删除", Icons.Default.DeleteOutline),
     MORE("更多", Icons.Default.MoreHoriz),
-    EXPORT("按工程和日期导出", Icons.Default.DriveFolderUpload),
+    EXPORT("按工作和日期导出", Icons.Default.DriveFolderUpload),
     DETAILS("文件信息", Icons.Default.Info),
     OPEN("在系统图库中打开", Icons.AutoMirrored.Filled.OpenInNew),
 }
@@ -562,7 +562,7 @@ private fun FilterRow(
             val label =
                 page.projects.firstOrNull { it.key == filter.project }?.label
                     ?: filter.project
-                    ?: I18n.t("工程组")
+                    ?: I18n.t("工作组")
             val active = filter.project != null
             Row(
                 Modifier.widthIn(max = if (compact) 88.dp else 112.dp)
@@ -595,12 +595,12 @@ private fun ProjectPicker(page: Album, close: () -> Unit, choose: (String?) -> U
     var search by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = close) {
         Text(
-            I18n.t("工程组"),
+            I18n.t("工作组"),
             Modifier.padding(horizontal = 20.dp),
             style = MaterialTheme.typography.titleLarge,
         )
         Text(
-            I18n.t("按保存时的工程名称归类"),
+            I18n.t("按保存时的工作名称归类"),
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -610,7 +610,7 @@ private fun ProjectPicker(page: Album, close: () -> Unit, choose: (String?) -> U
                 search,
                 { search = it },
                 singleLine = true,
-                placeholder = { Text(I18n.t("搜索工程")) },
+                placeholder = { Text(I18n.t("搜索工作")) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(14.dp),
@@ -618,12 +618,12 @@ private fun ProjectPicker(page: Album, close: () -> Unit, choose: (String?) -> U
         val options = page.projects.filter { it.label.contains(search.trim(), ignoreCase = true) }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).navigationBarsPadding()) {
             item {
-                ProjectRow(I18n.t("全部工程"), page.total, page.filter.project == null) { choose(null) }
+                ProjectRow(I18n.t("全部工作"), page.total, page.filter.project == null) { choose(null) }
             }
             items(options, key = { it.key }) { p ->
                 ProjectRow(p.label, p.count, page.filter.project == p.key) { choose(p.key) }
             }
-            if (options.isEmpty()) item { Text(I18n.t("未找到工程照片"), Modifier.padding(20.dp)) }
+            if (options.isEmpty()) item { Text(I18n.t("未找到工作照片"), Modifier.padding(20.dp)) }
         }
     }
 }

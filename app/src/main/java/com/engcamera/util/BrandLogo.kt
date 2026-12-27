@@ -11,7 +11,7 @@ import com.engcamera.R
 import java.io.File
 
 /**
- * 品牌 logo（v0.6.16，用户需求 2026-11-04）：4 款工程模板标题栏左侧的白底方形容器。
+ * 品牌 logo（v0.6.16，用户需求 2026-11-04）：4 款工作模板标题栏左侧的白底方形容器。
  *
  * - 用户选图走系统选择器（PickVisualMedia 的授权是临时的），必须**复制**进
  *   filesDir/brand_logo/ 存 PNG（保留透明），state 里只存文件名。

@@ -95,7 +95,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
 
     override fun resetProjects(ids: Set<String>) = repo.resetProjects(ids)
 
-    /** 编辑器顶栏重置：仅回当前模板初始状态（清数据，不切模板）；工程组重置走 resetProjects */
+    /** 编辑器顶栏重置：仅回当前模板初始状态（清数据，不切模板）；工作组重置走 resetProjects */
     fun resetToTemplate() = repo.resetToTemplate()
 
     /** 模板选项：颜色类（写入 WatermarkStyle 对应键） */
@@ -170,7 +170,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
         it.copy(antiFakeCode = com.engcamera.util.AntiCounterfeit.sanitizeInput(code))
     }
 
-    // ---------- v0.6.16 品牌 logo（4 款工程模板标题栏） ----------
+    // ---------- v0.6.16 品牌 logo（4 款工作模板标题栏） ----------
 
     fun setLogoEnabled(on: Boolean) = repo.update { it.copy(logoEnabled = on) }
 
@@ -410,6 +410,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
         }
     }
 
+    /** 高德 Web 服务配置有效时把 Key 交给 PlaceSearch，让编辑器选地点也能用高德附近 POI */
+    private fun amapWebKey(): String {
+        val config = repo.amapWebConfig.value
+        return if (config.enabled) config.normalizedKey else ""
+    }
+
     suspend fun searchPlace(
         query: String,
         localOnly: Boolean,
@@ -421,10 +427,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
             context = getApplication<Application>(),
             localOnly = localOnly,
             onPartial = onPartial,
+            amapKey = amapWebKey(),
         )
 
     suspend fun nearbyPlaces(): List<PlaceSearch.Result> =
-        PlaceSearch.nearby(near = currentCoords())
+        PlaceSearch.nearby(near = currentCoords(), amapKey = amapWebKey())
 
     fun rememberPlaceSearch(result: PlaceSearch.Result) = repo.rememberPlaceSearch(
         PlaceHistoryEntry(result.text, result.parts.takeIf { it.hasStructured() || it.hasCoords() }),
@@ -563,7 +570,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
     ) {
         repo.update(continuousLocation = continuousLocation) { s ->
             s.copy(
-                // 位置和显示设置一次提交。取消对话框时不改工程，确定时不覆盖其他样式。
+                // 位置和显示设置一次提交。取消对话框时不改工作，确定时不覆盖其他样式。
                 style = locationStyle?.let {
                     s.style.copy(addressHidden = it.addressHidden, addressOrder = it.addressOrder,
                         showLatLng = it.showLatLng, coordinateStyle = it.coordinateStyle)
@@ -623,7 +630,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
         }
     }
 
-    /** 工程组 */
+    /** 工作组 */
     override val projects: StateFlow<com.engcamera.data.ProjectGroups> = repo.projects
 
     override fun selectProject(id: String) = repo.selectProject(id)

@@ -83,8 +83,10 @@ class WatermarkRepository(private val context: Context) {
     private val frameRatioKey = stringPreferencesKey("capture_frame_ratio")
     private val photoQualityKey = stringPreferencesKey("photo_quality_label")
     private val videoQualityKey = stringPreferencesKey("video_quality_label")
-    // 全屏水印（v0.6.55，用户需求 2026-12-04）：全局一份、不分工程组
+    // 全屏水印（v0.6.55，用户需求 2026-12-04）：全局一份、不分工作组
     private val fullScreenWatermarkKey = stringPreferencesKey("full_screen_watermark_v1")
+    // 高德 Web 服务 API 逆地理配置（v0.8.1）：纯 HTTP，不引入 SDK
+    private val amapWebConfigKey = stringPreferencesKey("amap_web_config_v1")
     // v1 只保存文本，首次增删时迁移为带结构化地址的 v2。
     private val legacyPlaceHistoryKey = stringPreferencesKey("place_search_history_v1")
     private val placeSearchHistoryKey = stringPreferencesKey("place_search_history_v2")
@@ -131,11 +133,11 @@ class WatermarkRepository(private val context: Context) {
     private val _refreshLocationOnShoot = MutableStateFlow(true)
     val refreshLocationOnShoot: StateFlow<Boolean> = _refreshLocationOnShoot.asStateFlow()
 
-    /** 右下角官方水印样式（v0.6.88）：当前工程关闭右下角标记时记住选的是个人 / 团队不显示。 */
+    /** 右下角官方水印样式（v0.6.88）：当前工作关闭右下角标记时记住选的是个人 / 团队不显示。 */
     private val _officialWatermarkStyle = MutableStateFlow(OfficialWatermarkStyle.TODAY)
     val officialWatermarkStyle: StateFlow<OfficialWatermarkStyle> = _officialWatermarkStyle.asStateFlow()
 
-    /** 新建工程标题联动：新建工程组输入的工程名自动写入该工程水印标题（默认开） */
+    /** 新建工作标题联动：新建工作组输入的工作名自动写入该工作水印标题（默认开） */
     private val _createTitleFromName = MutableStateFlow(true)
     val createTitleFromName: StateFlow<Boolean> = _createTitleFromName.asStateFlow()
 
@@ -198,7 +200,7 @@ class WatermarkRepository(private val context: Context) {
 
     /**
      * 全屏水印（v0.6.55，用户需求 2026-12-04）：铺满画面的斜向平铺文字，默认关。
-     * 全局一份、不分工程组；渲染侧同步读取 [FullScreenWatermarkStore]。
+     * 全局一份、不分工作组；渲染侧同步读取 [FullScreenWatermarkStore]。
      */
     private val _fullScreenWatermark = MutableStateFlow(FullScreenWatermark())
     val fullScreenWatermark: StateFlow<FullScreenWatermark> = _fullScreenWatermark.asStateFlow()
@@ -218,6 +220,19 @@ class WatermarkRepository(private val context: Context) {
     suspend fun persistFullScreenWatermark() {
         context.appDataStore.edit {
             it[fullScreenWatermarkKey] = json.encodeToString(_fullScreenWatermark.value)
+        }
+    }
+
+    /** 高德 Web 服务逆地理配置（v0.8.1）：Key 默认空，走系统地址反查；填写后优先高德 */
+    private val _amapWebConfig = MutableStateFlow(AmapWebConfig())
+    val amapWebConfig: StateFlow<AmapWebConfig> = _amapWebConfig.asStateFlow()
+
+    /** 保存高德地址服务配置（Key 去首尾空白后整份落盘，空串表示清除 Key） */
+    fun setAmapWebConfig(config: AmapWebConfig) {
+        val normalized = config.copy(apiKey = AmapWebConfig.normalizeKey(config.apiKey))
+        _amapWebConfig.value = normalized
+        scope.launch {
+            context.appDataStore.edit { it[amapWebConfigKey] = json.encodeToString(normalized) }
         }
     }
 
@@ -348,11 +363,11 @@ class WatermarkRepository(private val context: Context) {
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
-    /** 所有工程共用模板顺序，独立于每个工程正在使用的模板。 */
+    /** 所有工作共用模板顺序，独立于每个工作正在使用的模板。 */
     private val _orderedTemplates = MutableStateFlow(TemplatePresets.all)
     val orderedTemplates: StateFlow<List<WatermarkTemplate>> = _orderedTemplates.asStateFlow()
 
-    /** 工程组：多份水印配置快速切换；current 的 state 始终等于 state 流 */
+    /** 工作组：多份水印配置快速切换；current 的 state 始终等于 state 流 */
     private val _projects = MutableStateFlow(ProjectGroups())
     val projects: StateFlow<ProjectGroups> = _projects.asStateFlow()
 
@@ -440,6 +455,13 @@ class WatermarkRepository(private val context: Context) {
                         FullScreenWatermarkStore.set(it)
                     }
             }
+            // 高德 Web 服务配置（v0.8.1）
+            context.appDataStore.data.first()[amapWebConfigKey]?.let { raw ->
+                runCatching { json.decodeFromString<AmapWebConfig>(raw) }
+                    .getOrNull()?.let {
+                        _amapWebConfig.value = it.copy(apiKey = AmapWebConfig.normalizeKey(it.apiKey))
+                    }
+            }
             val placePrefs = context.appDataStore.data.first()
             _placeSearchHistory.value = PlaceHistoryEntry.restore(
                 json, placePrefs[placeSearchHistoryKey], placePrefs[legacyPlaceHistoryKey],
@@ -484,10 +506,10 @@ class WatermarkRepository(private val context: Context) {
             val storedProjects = context.appDataStore.data.first()[projectsKey]
             _projects.value = runCatching { json.decodeFromString<ProjectGroups>(storedProjects!!) }
                 .getOrElse {
-                    // 首次使用：现有水印状态打包为"默认工程"
+                    // 首次使用：现有水印状态打包为"默认工作"
                     ProjectGroups(
                         current = "default",
-                        projects = listOf(ProjectGroupEntry("default", "默认工程", _state.value)),
+                        projects = listOf(ProjectGroupEntry("default", "默认工作", _state.value)),
                     )
                 }
                 .let { g ->
@@ -544,7 +566,7 @@ class WatermarkRepository(private val context: Context) {
             }.orEmpty()
             _orderedTemplates.value = templatesInSavedOrder(TemplatePresets.all + imported, savedOrder)
             WatermarkTemplates.resolver = { id -> _orderedTemplates.value.firstOrNull { it.id == id } }
-            // 一次性迁移：deletable 标志（旧数据按类型规则：仅 NOTE/CUSTOM 可删），覆盖所有工程槽位
+            // 一次性迁移：deletable 标志（旧数据按类型规则：仅 NOTE/CUSTOM 可删），覆盖所有工作槽位
             if (context.appDataStore.data.first()[deletableMigratedKey] != true) {
                 fun migrate(fields: List<WatermarkField>) = fields.map {
                     it.copy(deletable = it.type == FieldType.NOTE || it.type == FieldType.CUSTOM)
@@ -568,11 +590,11 @@ class WatermarkRepository(private val context: Context) {
             if (context.appDataStore.data.first()[imageAbsPosMigratedKey] == true) {
                 scope.launch { context.appDataStore.edit { it.remove(imageAbsPosMigratedKey) } }
             }
-            // 当前工程和单独保存的水印可能经历了不同的旧版迁移，首读后统一为相机实际状态。
+            // 当前工作和单独保存的水印可能经历了不同的旧版迁移，首读后统一为相机实际状态。
             syncCurrentProject(_state.value)
             _loaded.value = true
-            // 图片水印（v0.6.63）：清理不再被任何工程引用的图片文件。
-            // 按引用集合统一清（同一张图可能被多个工程引用：新建工程会复制当前工程）
+            // 图片水印（v0.6.63）：清理不再被任何工作引用的图片文件。
+            // 按引用集合统一清（同一张图可能被多个工作引用：新建工作会复制当前工作）
             runCatching {
                 val keep = (_projects.value.projects.flatMap { p -> p.state.fields } + _state.value.fields)
                     .filter { it.type == FieldType.IMAGE && it.imageFile.isNotBlank() }
@@ -699,12 +721,12 @@ class WatermarkRepository(private val context: Context) {
         } else {
             s
         }
-        // 顺带执行「今日·工程」新版比例迁移（本函数在 state 与 projects 两条加载链都会执行）
+        // 顺带执行「今日·工作」新版比例迁移（本函数在 state 与 projects 两条加载链都会执行）
         return migrateTodayCard(st)
     }
 
     /**
-     * 存量数据迁移：今日·工程对齐原版 3.0.520 实测比例——
+     * 存量数据迁移：今日·工作对齐原版 3.0.520 实测比例——
      * 卡片宽 0.525→0.594、圆角 0.0135→0.0126（2026-12-26 用户截图对比）。
      * 仅当值仍为旧默认时替换，用户手动调过的不动；替换后特征消失，幂等。
      */
@@ -769,13 +791,13 @@ class WatermarkRepository(private val context: Context) {
         return st
     }
 
-    /** 存量数据迁移：默认标题文字 "XX 工程施工记录" → "工程施工记录"（用户拍板 2026-10-14）。
+    /** 存量数据迁移：默认标题文字 "XX 工作施工记录" → "工作施工记录"（用户拍板 2026-10-14）。
      *  仅恰好等于旧默认值时替换，用户改过标题的不动；替换后特征消失，幂等。 */
     private fun migrateDefaultTitle(s: WatermarkState): WatermarkState =
-        if (s.fields.any { it.type == FieldType.PROJECT_NAME && it.value == "XX 工程施工记录" }) {
+        if (s.fields.any { it.type == FieldType.PROJECT_NAME && it.value == "XX 工作施工记录" }) {
             s.copy(
                 fields = s.fields.map {
-                    if (it.type == FieldType.PROJECT_NAME) it.copy(value = "工程施工记录") else it
+                    if (it.type == FieldType.PROJECT_NAME) it.copy(value = "工作施工记录") else it
                 },
             )
         } else {
@@ -811,7 +833,7 @@ class WatermarkRepository(private val context: Context) {
         }
     }
 
-    /** 立即把当前水印状态与工程组写入 DataStore */
+    /** 立即把当前水印状态与工作组写入 DataStore */
     suspend fun persistStateToDisk() {
         context.appDataStore.edit {
             it[stateKey] = json.encodeToString(_state.value)
@@ -819,13 +841,13 @@ class WatermarkRepository(private val context: Context) {
         }
     }
 
-    /** 当前工程的 state 槽位与 state 流保持一致（切换/编辑后都调用） */
+    /** 当前工作的 state 槽位与 state 流保持一致（切换/编辑后都调用） */
     private fun syncCurrentProject(state: WatermarkState, continuousLocation: Boolean? = null) {
         _projects.update { it.withCurrentState(state, continuousLocation) }
     }
 
-    // ---------- 工程组 ----------
-    /** 放手时只保存一次排序。排序不切换当前工程，也不重写当前水印。 */
+    // ---------- 工作组 ----------
+    /** 放手时只保存一次排序。排序不切换当前工作，也不重写当前水印。 */
     fun reorderProjects(ids: List<String>) {
         while (true) {
             val before = _projects.value
@@ -834,12 +856,12 @@ class WatermarkRepository(private val context: Context) {
             if (_projects.compareAndSet(before, next)) break
         }
         scope.launch {
-            // 与其他工程操作串行进入 DataStore 后读最新值，避免较旧的写入覆盖后续排序。
+            // 与其他工作操作串行进入 DataStore 后读最新值，避免较旧的写入覆盖后续排序。
             context.appDataStore.edit { it[projectsKey] = json.encodeToString(_projects.value) }
         }
     }
 
-    /** 切换工程：水印内容整体换为目标工程的数据 */
+    /** 切换工作：水印内容整体换为目标工作的数据 */
     fun selectProject(id: String) {
         val g = _projects.value
         val entry = g.projects.firstOrNull { it.id == id } ?: return
@@ -849,11 +871,11 @@ class WatermarkRepository(private val context: Context) {
         scope.launch { persistStateToDisk() }
     }
 
-    /** 新建工程：复制当前工程的水印（新工地通常与旧工地相近，改名微调即用）。
-     *  nameEdited=用户改过预填名：且"新建工程标题联动"开时，工程名写入新工程水印的标题字段。 */
+    /** 新建工作：复制当前工作的水印（新工地通常与旧工地相近，改名微调即用）。
+     *  nameEdited=用户改过预填名：且"新建工作标题联动"开时，工作名写入新工作水印的标题字段。 */
     fun createProject(name: String, nameEdited: Boolean = false): String {
         val id = "p_${System.currentTimeMillis()}"
-        val finalName = name.ifBlank { "工程${_projects.value.projects.size + 1}" }
+        val finalName = name.ifBlank { "工作${_projects.value.projects.size + 1}" }
         val base = _state.value
         val newState = if (nameEdited && _createTitleFromName.value && finalName.isNotBlank()) {
             base.copy(
@@ -873,7 +895,7 @@ class WatermarkRepository(private val context: Context) {
         return id
     }
 
-    /** 重命名工程 */
+    /** 重命名工作 */
     fun renameProject(id: String, name: String) {
         if (name.isBlank()) return
         _projects.value = _projects.value.let { g ->
@@ -884,13 +906,13 @@ class WatermarkRepository(private val context: Context) {
         }
     }
 
-    /** 批量删除工程；删光则重建默认工程；当前工程被删则切到剩余第一个 */
+    /** 批量删除工作；删光则重建默认工作；当前工作被删则切到剩余第一个 */
     fun deleteProjects(ids: Set<String>) {
         if (ids.isEmpty()) return
         var g = _projects.value
         var remaining = g.projects.filter { it.id !in ids }
         if (remaining.isEmpty()) {
-            remaining = listOf(ProjectGroupEntry("default", "默认工程", WatermarkState()))
+            remaining = listOf(ProjectGroupEntry("default", "默认工作", WatermarkState()))
         }
         var nextCurrent = g.current
         if (g.current in ids || remaining.none { it.id == g.current }) {
@@ -902,7 +924,7 @@ class WatermarkRepository(private val context: Context) {
         scope.launch { persistStateToDisk() }
     }
 
-    /** 成片保存成功后在主线程调用。保存期间如已切组，只递增原目标工程，不能影响新组。 */
+    /** 成片保存成功后在主线程调用。保存期间如已切组，只递增原目标工作，不能影响新组。 */
     fun onPhotoSaved(projectId: String, saved: WatermarkState, countPhoto: Boolean = true) {
         val groups = _projects.value
         val entry = groups.projects.firstOrNull { it.id == projectId } ?: return
@@ -967,7 +989,7 @@ class WatermarkRepository(private val context: Context) {
         }
     }
 
-    /** 新建工程标题联动开关 */
+    /** 新建工作标题联动开关 */
     fun setCreateTitleFromName(value: Boolean) {
         _createTitleFromName.value = value
         scope.launch {
@@ -1062,7 +1084,7 @@ class WatermarkRepository(private val context: Context) {
         }
     }
 
-    /** 拍摄比例独立于工程、镜头和画质。旧版本或未知值使用原来的 3:4。 */
+    /** 拍摄比例独立于工作、镜头和画质。旧版本或未知值使用原来的 3:4。 */
     suspend fun readFrameRatio(): FrameRatio {
         val saved = try {
             context.appDataStore.data.first()[frameRatioKey]
@@ -1099,10 +1121,10 @@ class WatermarkRepository(private val context: Context) {
 
     // ---------- 水印模板 ----------
 
-    /** 当前工程的模板 id */
+    /** 当前工作的模板 id */
     val currentTemplateId: String get() = _state.value.templateId
 
-    /** 应用模板：布局与字段配置随模板走，字段值按类型保留（工程名/备注/计数等不丢），锚点与宽度不动 */
+    /** 应用模板：布局与字段配置随模板走，字段值按类型保留（工作名/备注/计数等不丢），锚点与宽度不动 */
     fun applyTemplate(id: String) {
         val tpl = WatermarkTemplates.find(id) ?: return
         // 全量快照模板（用户导入/带数据导出）：整份状态原样还原（含字段值/样式/位置）
@@ -1135,7 +1157,7 @@ class WatermarkRepository(private val context: Context) {
                 isTitle = def.isTitle,
                 deletable = def.deletable,
                 // 字段高亮（v0.6.66）：开关/预设编号/微调全部跟字段走——用户切模板后
-                // 「工程模板第 1 个高亮预设」自动对应目标模板的第 1 个预设（用户拍板）
+                // 「工作模板第 1 个高亮预设」自动对应目标模板的第 1 个预设（用户拍板）
                 highlight = existing?.highlight ?: false,
                 highlightPreset = existing?.highlightPreset ?: 0,
                 highlightScale = existing?.highlightScale ?: -1f,
@@ -1181,7 +1203,7 @@ class WatermarkRepository(private val context: Context) {
                         tpl.style.maxWidthRatio
                     },
                     overallOpacity = cur.style.overallOpacity,
-                    // logo 大小（v0.6.40）：已从「模板选项」搬进「工程名称」字段编辑，
+                    // logo 大小（v0.6.40）：已从「模板选项」搬进「工作名称」字段编辑，
                     // 属于用户手工调过的设置——切模板不能悄悄回到 0.18 默认
                     logoSize = cur.style.logoSize,
                     // 地址选项（v0.6.21）：跨模板通用设置——用户要求"此开关同步到所有水印"，
@@ -1191,8 +1213,8 @@ class WatermarkRepository(private val context: Context) {
                     coordinateStyle = cur.style.coordinateStyle ?: tpl.style.coordinateStyle,
                     photoFooterColor = cur.style.photoFooterColor,
                     showLatLng = if (cur.style.coordinateStyle != null) cur.style.showLatLng else tpl.style.showLatLng,
-                    // 时间格式（v0.6.18）：目标模板有专属默认（马克·工程=带星期、
-                    // 工程白=点分）就用它，否则沿用用户当前选择（普通模板之间切换不丢设置）
+                    // 时间格式（v0.6.18）：目标模板有专属默认（马克·工作=带星期、
+                    // 工作白=点分）就用它，否则沿用用户当前选择（普通模板之间切换不丢设置）
                     timeFormat = com.engcamera.util.TimeFormat.defaultFor(tpl.style.layout)
                         .takeIf { it != com.engcamera.util.TimeFormat.DEFAULT }
                         ?: cur.style.timeFormat,
@@ -1357,7 +1379,7 @@ class WatermarkRepository(private val context: Context) {
         return name
     }
 
-    /** 删除用户导入的模板；当前工程正在用它则先切回经典 */
+    /** 删除用户导入的模板；当前工作正在用它则先切回经典 */
     fun deleteUserTemplate(id: String) {
         if (_orderedTemplates.value.none { it.id == id && !it.builtIn }) return
         if (_state.value.templateId == id) applyTemplate("classic")
@@ -1365,7 +1387,7 @@ class WatermarkRepository(private val context: Context) {
         persistTemplates()
     }
 
-    /** 批量重置勾选的工程：模板/样式/宽度/字段值全部回默认（保留各自锚点、旋转角与重力设置） */
+    /** 批量重置勾选的工作：模板/样式/宽度/字段值全部回默认（保留各自锚点、旋转角与重力设置） */
     fun resetProjects(ids: Set<String>) {
         if (ids.isEmpty()) return
         fun defaults(old: WatermarkState) = WatermarkState(
@@ -1376,11 +1398,11 @@ class WatermarkRepository(private val context: Context) {
             followGravity = old.followGravity,
         )
         val currentId = _projects.value.current
-        // 勾选项里有当前工程：走 update()（同步内存 state + 工程槽位 + 持久化）
+        // 勾选项里有当前工作：走 update()（同步内存 state + 工作槽位 + 持久化）
         if (currentId in ids) {
             update(continuousLocation = false) { defaults(it) }
         }
-        // 其余勾选工程：直接重置 _projects 里的槽位
+        // 其余勾选工作：直接重置 _projects 里的槽位
         val remaining = ids - currentId
         if (remaining.isNotEmpty()) {
             _projects.value = _projects.value.copy(
@@ -1398,8 +1420,8 @@ class WatermarkRepository(private val context: Context) {
     }
 
     /**
-     * 编辑器顶栏"重置"：回到当前模板初始状态——不切换模板（工程组里的重置才回默认模板，见 resetProjects）。
-     * 非快照模板：字段值恢复模板自己的 defaultValue（经典标题="工程施工记录"、
+     * 编辑器顶栏"重置"：回到当前模板初始状态——不切换模板（工作组里的重置才回默认模板，见 resetProjects）。
+     * 非快照模板：字段值恢复模板自己的 defaultValue（经典标题="工作施工记录"、
      * 巡逻标题=空→渲染回落显示标签"工作记录"，v266）、
      * 字段结构/样式回模板定义（颜色、滑杆等调整一并还原）；
      * 快照模板（导入含数据）：整份快照还原。位置/旋转/重力等摆放属性两种模板都保留。
@@ -1447,8 +1469,8 @@ class WatermarkRepository(private val context: Context) {
                     (if (k > 0) "_$k" else ""),
                 type = def.type,
                 label = def.label,
-                // 重置=恢复模板自己的字段默认值（v266）：经典标题「工程施工记录」走 defaultValue，
-                // 巡逻标题默认空→渲染回落显示标签「工作记录」（不再吃全局默认值的「工程施工记录」）
+                // 重置=恢复模板自己的字段默认值（v266）：经典标题「工作施工记录」走 defaultValue，
+                // 巡逻标题默认空→渲染回落显示标签「工作记录」（不再吃全局默认值的「工作施工记录」）
                 value = def.defaultValue,
                 enabled = def.enabled,
                 isTitle = def.isTitle,
@@ -1498,11 +1520,11 @@ class WatermarkRepository(private val context: Context) {
     }
 
     /**
-     * 右下角官方水印样式（v0.6.88）：与当前工程 WatermarkState 的右下角标记联动。
+     * 右下角官方水印样式（v0.6.88）：与当前工作 WatermarkState 的右下角标记联动。
      * - TODAY：打开总开关、品牌角标与防伪码，恢复官方默认角标（清除自定义角标图片/文字）；
      * - OFF_PERSONAL / OFF_TEAM：关闭右下角标记总开关（防伪码与角标都不显示），并记住关闭样式。
      *
-     * 编辑器中单独关掉右下角标记时，官方水印页仍按当前工程的 marksEnabled 回显为「不显示」。
+     * 编辑器中单独关掉右下角标记时，官方水印页仍按当前工作的 marksEnabled 回显为「不显示」。
      */
     fun setOfficialWatermarkStyle(style: OfficialWatermarkStyle) {
         _officialWatermarkStyle.value = style
@@ -1593,7 +1615,7 @@ class WatermarkRepository(private val context: Context) {
         }
 
     /** 存量数据迁移：时间格式默认值（v0.6.18，用户需求 2026-11-09）——
-     *  马克·工程/工程白原本把时间固定渲染成「日期+星期+时分」/「点分日期+时分」，
+     *  马克·工作/工作白原本把时间固定渲染成「日期+星期+时分」/「点分日期+时分」，
      *  改成可选格式后，存量状态里的 timeFormat 仍是通用默认值，会让这两款显示成
      *  yyyy-MM-dd HH:mm:ss。仅当 timeFormat 仍等于通用默认（用户没调过）时替换成
      *  该模板自己的写法；替换后特征消失，幂等。 */
@@ -1630,7 +1652,9 @@ class WatermarkRepository(private val context: Context) {
 class AppContainer(context: Context) {
     internal val galleryIndex by lazy { com.engcamera.gallery.GalleryIndex(context.applicationContext) }
     val repository = WatermarkRepository(context)
-    val locationSource = com.engcamera.location.LocationSource(context, repository.projects)
+    val locationSource = com.engcamera.location.LocationSource(
+        context, repository.projects, repository.amapWebConfig,
+    )
 
     /** 音量键→快门：由相机页组合期间注册、离开时清空（编辑器/相册页不触发） */
     var volumeKeyHandler: (() -> Boolean)? = null

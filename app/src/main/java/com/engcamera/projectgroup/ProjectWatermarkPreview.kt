@@ -49,7 +49,7 @@ private const val FRAME_HEIGHT = BASIS * 4 / 3
 private val previewDispatcher = Dispatchers.Default.limitedParallelism(1)
 private class Preview(val bitmap: Bitmap? = null, val message: String? = null)
 
-/** 一次打开面板共用一份动态值快照。仅在卡片可见时生成预览，不写工程或模板磁盘缓存。 */
+/** 一次打开面板共用一份动态值快照。仅在卡片可见时生成预览，不写工作或模板磁盘缓存。 */
 @Composable
 internal fun ProjectWatermarkPreview(
     state: WatermarkState,
@@ -143,7 +143,7 @@ private suspend fun renderPreview(
     try {
         val factor = if (isWeb) WebTemplateRenderer.webDrawFraction(state) * BASIS / block.width else 1f
         val rotation = if (state.followGravity) 0f else state.rotationDeg
-        // 工程缩略图按竖屏 3:4 参考画面排版，再裁到图文整体范围。
+        // 工作缩略图按竖屏 3:4 参考画面排版，再裁到图文整体范围。
         val bw = block.contentW * factor
         val bh = block.contentH * factor
         val (left, top) = WatermarkRenderer.positionBlock(
@@ -166,7 +166,7 @@ private suspend fun renderPreview(
             include(cx, cy, block.width * factor, block.height * factor, rotation)
         } else null
         val fields = ImageWatermark.imageFields(state).filter { it.second.imageOpacity > 0 }
-        // 即使某个工程有多张图片，也只在合成期间持有受限采样的小图。
+        // 即使某个工作有多张图片，也只在合成期间持有受限采样的小图。
         val edge = (512 / sqrt(fields.size.coerceAtLeast(1).toFloat())).roundToInt().coerceAtLeast(32)
         for ((index, field) in fields.asReversed()) {
             currentCoroutineContext().ensureActive()

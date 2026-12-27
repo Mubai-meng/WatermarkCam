@@ -44,7 +44,7 @@ internal object CollagePhotos {
                     item.watermark, item.dynamic, item.rotationDeg, item.frameRotation,
                     backdrop = image, gravityAnchor = true, antiFakeCode = if (code != null) code() else
                         item.watermark.antiFakeCode.trim().takeIf { it.length == AntiCounterfeit.LENGTH }
-                            ?: AntiCounterfeit.PLACEHOLDER,
+                            ?: AntiCounterfeit.previewCode(),
                 )
             }
             return Photo(image, background)

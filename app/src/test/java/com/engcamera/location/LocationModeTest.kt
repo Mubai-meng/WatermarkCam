@@ -23,12 +23,12 @@ class LocationModeTest {
 
     @Test fun legacyAndNewProjectsDefaultToOffEvenWithCopiedWatermark() {
         val old = json.decodeFromString<ProjectGroups>(
-            """{"projects":[{"id":"default","name":"旧工程","state":{}}]}""",
+            """{"projects":[{"id":"default","name":"旧工作","state":{}}]}""",
         )
         assertFalse(old.currentEntry!!.continuousLocation)
         assertFalse(ProjectGroups().currentEntry!!.continuousLocation)
         val enabled = projects.withCurrentState(state, continuousLocation = true).currentEntry!!
-        assertFalse(ProjectGroupEntry("new", "新工程", enabled.state).continuousLocation)
+        assertFalse(ProjectGroupEntry("new", "新工作", enabled.state).continuousLocation)
         assertFalse(json.encodeToString(enabled.state).contains("continuousLocation"))
     }
 

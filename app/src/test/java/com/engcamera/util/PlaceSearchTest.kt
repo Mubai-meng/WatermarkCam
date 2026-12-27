@@ -118,8 +118,8 @@ class PlaceSearchTest {
     }
 
     @Test fun manualEntriesAndCoordinateOnlyFallbackUseOneLine() {
-        val manual = PlaceSearch.Result("手输的工程地址", "", 0.0, 0.0, -1.0)
-        assertEquals("手输的工程地址", manual.title)
+        val manual = PlaceSearch.Result("手输的工作地址", "", 0.0, 0.0, -1.0)
+        assertEquals("手输的工作地址", manual.title)
         assertEquals("", manual.addressLine)
         assertEquals("", manual.coordinates)
         val point = result(AddressParts(lat = 23.01, lng = 113.0))

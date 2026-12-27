@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.engcamera.data.AmapWebConfig
 import com.engcamera.data.AddressParts
 import com.engcamera.data.ProjectGroups
 import com.engcamera.data.appDataStore
@@ -45,7 +46,12 @@ import java.util.Locale
  * 定位源：优先 FusedLocationProvider，异常时降级系统 LocationManager。
  * 文本输出：未获取定位 -> 经纬度 -> 中文地址 + 经纬度（联网反查，失败降级）。
  */
-class LocationSource(private val context: Context, private val projects: StateFlow<ProjectGroups>) {
+class LocationSource(
+    private val context: Context,
+    private val projects: StateFlow<ProjectGroups>,
+    /** 高德 Web 服务逆地理配置（v0.8.1）：默认启用，但未配置合法 Key 时不发请求 */
+    private val amapWebConfig: StateFlow<AmapWebConfig> = MutableStateFlow(AmapWebConfig()),
+) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -178,6 +184,23 @@ class LocationSource(private val context: Context, private val projects: StateFl
     /** 天气失败诊断（同上）：超时毫秒数、DNS/TLS/HTTP 状态码等 */
     private val _weatherError = MutableStateFlow("")
     val weatherError: StateFlow<String> = _weatherError.asStateFlow()
+
+    /**
+     * 高德 Web 服务逆地理最近一次失败提示（v0.8.1）。空串 = 无错误 / 未发起请求。
+     * 只用于设置页展示清晰原因，不影响主地址链路（失败会自动回退系统 Geocoder / Photon）。
+     */
+    private val _amapWebError = MutableStateFlow("")
+    val amapWebError: StateFlow<String> = _amapWebError.asStateFlow()
+
+    /** 设置变更后清掉旧的失败提示，等待下一次反查给出新结果 */
+    fun clearAmapWebError() {
+        _amapWebError.value = ""
+    }
+
+    /** 设置变更后让下一次定位回调立刻重新反查，不必等 60 秒地址缓存过期 */
+    fun invalidateAddressCache() {
+        cachedAtMs = 0L
+    }
 
     // 地址缓存：定位回调很频繁（1-2 秒一次），每次都先显示坐标再等联网反查，
     // 会让中文地址"一下消失一下恢复"。缓存 60 秒或位移超 50 米才刷新文本。
@@ -379,7 +402,7 @@ class LocationSource(private val context: Context, private val projects: StateFl
                 projects.collect { updateMode() }
             }
         } else {
-            // 可能由单独编辑器切回拍摄，工程本身并没有变化。
+            // 可能由单独编辑器切回拍摄，工作本身并没有变化。
             updateMode()
         }
         startLocked()
@@ -399,7 +422,7 @@ class LocationSource(private val context: Context, private val projects: StateFl
         stopProviders()
     }
 
-    /** 工程切换和相机挂起都可能改变定位频率。一般水印编辑无需重新注册。 */
+    /** 工作切换和相机挂起都可能改变定位频率。一般水印编辑无需重新注册。 */
     private fun updateMode() {
         val next = projects.value.locationMode(OWNER_CAMERA in sessionOwners)
         if (mode == next) return
@@ -1158,6 +1181,31 @@ class LocationSource(private val context: Context, private val projects: StateFl
      * 都失败返回 null，保持只显示经纬度。
      */
     private suspend fun reverseGeocode(location: Location): AddressParts? = withContext(Dispatchers.IO) {
+        // 1. 高德 Web 服务 API（v0.8.1）：启用且 Key 合法时优先，拿到村/路/小区/店铺级地址。
+        //    仅在成功时直接返回；失败记录原因后继续走原有系统 Geocoder → Photon 链路。
+        val amapCfg = amapWebConfig.value
+        if (amapCfg.enabled) {
+            val key = amapCfg.normalizedKey
+            if (AmapWebConfig.isValidKey(key)) {
+                when (val result = AmapWebGeocoder.reverse(location.latitude, location.longitude, key)) {
+                    is AmapRegeoResult.Success -> {
+                        if (result.parts.hasStructured()) {
+                            _amapWebError.value = ""
+                            return@withContext result.parts
+                        }
+                    }
+                    is AmapRegeoResult.Failure -> {
+                        _amapWebError.value = amapWebFailureText(result.code)
+                    }
+                }
+            } else {
+                // 未配置 / 格式无效时不发请求，设置页按配置态给出提示
+                _amapWebError.value = ""
+            }
+        } else {
+            _amapWebError.value = ""
+        }
+
         val addr = runCatching {
             if (!Geocoder.isPresent()) return@runCatching null
             @Suppress("DEPRECATION")
@@ -1197,6 +1245,26 @@ class LocationSource(private val context: Context, private val projects: StateFl
 
         // 最后兜底：整行原文（可能含邮编等杂质，但这是唯一能显示的地址）
         parts?.takeIf { it.rawLine.length > 4 }
+    }
+
+    /** 高德 Web 逆地理失败码 → 设置页可读提示 */
+    private fun amapWebFailureText(code: String): String = when {
+        code == "INVALID_USER_KEY" -> I18n.t("高德 Web 服务 Key 无效，请检查 Key 是否正确")
+        code == "USERKEY_PLAT_NOMATCH" -> I18n.t("该 Key 不是 Web 服务类型，请创建「Web服务」Key")
+        code == "DAILY_QUERY_OVER_LIMIT" -> I18n.t("高德地址服务今日调用配额已用完")
+        code == "ACCESS_TOO_FREQUENT" -> I18n.t("高德地址服务请求过于频繁，请稍后重试")
+        code == "INSUFFICIENT_PRIVILEGES" -> I18n.t("该高德 Key 没有逆地理编码权限")
+        code == "INVALID_PARAMS" -> I18n.t("高德地址服务参数错误（INVALID_PARAMS）")
+        code == "EMPTY_ADDRESS" -> I18n.t("高德未返回可用地址，已回退系统地址")
+        code == "PARSE" -> I18n.t("高德地址服务响应解析失败")
+        code == "TIMEOUT" -> I18n.t("高德地址服务请求超时")
+        code == "DNS_FAIL" -> I18n.t("高德地址服务域名解析失败，请检查网络")
+        code == "TLS_FAIL" -> I18n.t("高德地址服务 HTTPS 握手失败")
+        code == "CONNECT_FAIL" -> I18n.t("高德地址服务连接失败，请检查网络")
+        code == "NETWORK" -> I18n.t("高德地址服务网络请求失败")
+        code.startsWith("HTTP_") -> I18n.t("高德地址服务 HTTP 错误（{code}）")
+            .replace("{code}", code.removePrefix("HTTP_"))
+        else -> I18n.t("高德地址服务请求失败（{code}）").replace("{code}", code)
     }
 
     /** 去空白与 Geocoder 偶发的字面 "null" */

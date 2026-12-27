@@ -55,7 +55,7 @@ class QrDownloadTest {
     ) = """{"name":"$file","state":"$state","size":$size,"digest":${digest?.let { "\"$it\"" }},"browser_download_url":"$prefix$file"}"""
 
     private fun json(vararg assets: String) =
-        """{"tag_name":"v4.3.6","draft":false,"prerelease":false,"body":"支持工程水印相机离线识别。","assets":[${assets.joinToString(",")}]}""".toByteArray()
+        """{"tag_name":"v4.3.6","draft":false,"prerelease":false,"body":"支持工作水印相机离线识别。","assets":[${assets.joinToString(",")}]}""".toByteArray()
 
     private fun metadata(vararg assets: String, transform: (String) -> String = { it }) = QrReleaseClient(open = { url ->
         assertEquals(api, url.toString())
@@ -89,7 +89,7 @@ class QrDownloadTest {
             }
         }
         for (tag in listOf("v4.3.10", "4.4.0", "v5.0.0")) {
-            val client = metadata(asset(name)) { it.replace("v4.3.6", tag).replace("支持工程水印相机离线识别。", "") }
+            val client = metadata(asset(name)) { it.replace("v4.3.6", tag).replace("支持工作水印相机离线识别。", "") }
             val picked = runBlocking { client.latest(listOf("arm64-v8a")) }
             assertEquals(tag.removePrefix("v"), picked.version)
         }

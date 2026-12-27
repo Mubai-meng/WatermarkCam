@@ -217,7 +217,7 @@ fun EditorScreen(
     }
     val state by vm.state.collectAsState()
     val liveValues by vm.dynamic.collectAsState()
-    // 拍后编辑与工程组预览都应沿用该照片的时间、天气及位置。
+    // 拍后编辑与工作组预览都应沿用该照片的时间、天气及位置。
     val dynamic = photoValues ?: liveValues
     val rotationDeg by vm.rotationDeg.collectAsState()
     val autoLocation by vm.locationText.collectAsState()
@@ -531,11 +531,11 @@ fun EditorScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    // 顶部始终显示当前工程，列表未滚到底也能直接切换。
+                    // 顶部始终显示当前工作，列表未滚到底也能直接切换。
                     val current = groups.projects.firstOrNull { it.id == groups.current }?.name
                     Column(
                         Modifier.clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClickLabel = I18n.t("工程组")) { showProjectGroups = true }
+                            .clickable(role = Role.Button, onClickLabel = I18n.t("工作组")) { showProjectGroups = true }
                             .heightIn(min = 48.dp).padding(end = 4.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -546,7 +546,7 @@ fun EditorScreen(
                             ProjectGroupGlyph(Modifier.size(15.dp, 12.dp), accent)
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                listOfNotNull(I18n.t("工程组"), current).joinToString(" · "),
+                                listOfNotNull(I18n.t("工作组"), current).joinToString(" · "),
                                 Modifier.weight(1f, fill = false),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -873,7 +873,7 @@ fun EditorScreen(
                 }
             }
 
-            // 两个入口共用原来的一行。工程组按内容取宽，剩余空间留给添加字段。
+            // 两个入口共用原来的一行。工作组按内容取宽，剩余空间留给添加字段。
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -895,7 +895,7 @@ fun EditorScreen(
                     ) {
                         ProjectGroupGlyph(Modifier.size(18.dp, 14.dp), LocalContentColor.current)
                         Spacer(Modifier.width(6.dp))
-                        Text(I18n.t("工程组"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(I18n.t("工作组"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -970,11 +970,11 @@ fun EditorScreen(
             weatherEmojiOn = state.style.weatherEmoji,
             onWeatherEmojiChange = { vm.setTemplateSwitch("weatherEmoji", it) },
             onRefreshWeather = { vm.refreshWeather() },
-            // 时间格式（v0.6.18）：打卡/巡逻/马克工程等固定版式模板不显示选择器
+            // 时间格式（v0.6.18）：打卡/巡逻/马克工作等固定版式模板不显示选择器
             timeFormatSupported = com.engcamera.util.TimeFormat.supported(state.style.layout),
             timeFormat = state.style.timeFormat,
             onTimeFormatChange = { vm.setTimeFormat(it) },
-            // 品牌 logo（v0.6.16）：仅 4 款工程模板的标题字段显示三元素（开关/选择/重置）
+            // 品牌 logo（v0.6.16）：仅 4 款工作模板的标题字段显示三元素（开关/选择/重置）
             logoSupported = state.style.layout in LOGO_LAYOUTS,
             logoEnabled = state.logoEnabled,
             logoFile = state.logoFile,
@@ -1779,7 +1779,7 @@ internal fun ErrorLine(text: String) {
     }
 }
 
-/** 支持品牌 logo 的布局（用户需求 2026-11-04：仅 4 款工程类模板） */
+/** 支持品牌 logo 的布局（用户需求 2026-11-04：仅 4 款工作类模板） */
 private val LOGO_LAYOUTS = setOf("CLASSIC", "TODAY_CARD", "MARK_CARD", "MARK_CARD_LIGHT")
 
 /**
@@ -1811,7 +1811,7 @@ internal fun EditFieldDialog(
     timeFormatSupported: Boolean,
     timeFormat: String,
     onTimeFormatChange: (String) -> Unit,
-    // v0.6.16 品牌 logo（仅工程类模板的标题字段显示）
+    // v0.6.16 品牌 logo（仅工作类模板的标题字段显示）
     logoSupported: Boolean,
     logoEnabled: Boolean,
     logoFile: String,
@@ -1977,7 +1977,7 @@ val isTextNote = field.type == FieldType.NOTE || field.type == FieldType.CUSTOM
         isWeather -> "编辑天气"
         isCount -> "编辑计数"
         field.type == FieldType.NOTE -> "编辑备注"
-        field.type == FieldType.PROJECT_NAME -> "工程名称"
+        field.type == FieldType.PROJECT_NAME -> "工作名称"
         isVerify -> "验证文字"
         isSubtitle -> "副标题"
         else -> "编辑字段"
@@ -2073,7 +2073,7 @@ val isTextNote = field.type == FieldType.NOTE || field.type == FieldType.CUSTOM
                             isDateTime -> "时间"
                             isWeather -> "天气"
                             isCount -> "数值"
-                            hasLogo -> "工程名称"
+                            hasLogo -> "工作名称"
                             else -> "内容"
                         })) },
                         placeholder = when {

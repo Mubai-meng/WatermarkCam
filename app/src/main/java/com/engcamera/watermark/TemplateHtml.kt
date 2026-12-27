@@ -174,7 +174,7 @@ object TemplateHtml {
             if (!type.isText) continue
             if (!seen.add(type)) continue
             var label = when (type) {
-                FieldType.PROJECT_NAME -> "工程名称"
+                FieldType.PROJECT_NAME -> "工作名称"
                 FieldType.DATETIME -> "时间"
                 FieldType.LOCATION -> "位置"
                 FieldType.WEATHER -> "天气"

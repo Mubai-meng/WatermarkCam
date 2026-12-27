@@ -51,7 +51,7 @@ object MediaSaver {
     /** 排序键：优先拍摄时间，缺失回退入库时间（相册从新到旧） */
     private fun MediaEntry.sortKey(): Long = if (takenAtMs > 0) takenAtMs else dateAdded * 1000
 
-    /** 工程组名进文件名前先清理：去掉文件系统非法字符，空白转下划线，限长避免超长文件名 */
+    /** 工作组名进文件名前先清理：去掉文件系统非法字符，空白转下划线，限长避免超长文件名 */
     internal fun sanitizeProjectName(raw: String): String =
         raw.trim()
             .replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]"), "")
@@ -59,7 +59,7 @@ object MediaSaver {
             .trim('_')
             .take(24)
 
-    /** engCamera_工程组名称_yyyyMMdd_HHmmss.ext；工程组名为空时退回 engCamera_yyyyMMdd_HHmmss.ext */
+    /** engCamera_工作组名称_yyyyMMdd_HHmmss.ext；工作组名为空时退回 engCamera_yyyyMMdd_HHmmss.ext */
     fun timeStampName(ext: String, projectName: String? = null): String {
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val group = sanitizeProjectName(projectName.orEmpty())

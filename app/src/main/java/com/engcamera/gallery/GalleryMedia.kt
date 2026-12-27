@@ -71,7 +71,7 @@ internal fun openSystem(context: Context, entry: MediaEntry) {
 internal fun readDetails(context: Context, item: MediaEntry): List<Pair<String, String>> =
     buildList {
         add("文件名" to item.name)
-        item.projectKey()?.let { add("工程组" to it) }
+        item.projectKey()?.let { add("工作组" to it) }
         add(
             (if (item.takenAtMs > 0) "拍摄时间" else "入库时间") to
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(item.timeMs)

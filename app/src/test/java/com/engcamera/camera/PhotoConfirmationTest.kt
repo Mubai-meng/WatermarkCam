@@ -16,7 +16,7 @@ class PhotoConfirmationTest {
     private val original = ProjectGroupEntry("a", "甲", WatermarkState(anchorX = .25f, anchorY = .75f))
     private val target = ProjectGroupEntry("b", "乙", WatermarkState(
         fields = listOf(
-            WatermarkField("title", FieldType.PROJECT_NAME, "工程", "二号楼", isTitle = true),
+            WatermarkField("title", FieldType.PROJECT_NAME, "工作", "二号楼", isTitle = true),
             WatermarkField("count", FieldType.COUNT, "计数", "5", enabled = true),
             WatermarkField("qr", FieldType.NAV_QR, "", ""),
             WatermarkField("image", FieldType.IMAGE, "", "", imageFile = "second.png"),
@@ -24,7 +24,7 @@ class PhotoConfirmationTest {
         style = TemplatePresets.find("mark_card")!!.style,
         anchorX = .75f, anchorY = .25f, followGravity = false, rotationDeg = 45f,
         templateId = "mark_card", marksEnabled = false, antiFake = false, antiFakeCode = "custom",
-        logoEnabled = true, logoFile = "logo.png", brandBadge = false, brandBadgeLine1 = "工程部",
+        logoEnabled = true, logoFile = "logo.png", brandBadge = false, brandBadgeLine1 = "工作部",
     ))
     private val groups = ProjectGroups(original.id, listOf(original, target))
     private val switched = groups.copy(current = target.id)

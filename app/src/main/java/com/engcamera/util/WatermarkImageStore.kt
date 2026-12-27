@@ -53,7 +53,7 @@ object WatermarkImageStore {
         return bmp
     }
 
-    /** 工程组缩略图只读小图，不把所有工程的原图塞进拍摄缓存。调用方负责回收。 */
+    /** 工作组缩略图只读小图，不把所有工作的原图塞进拍摄缓存。调用方负责回收。 */
     internal fun thumbnail(fileName: String, maxSide: Int): Bitmap? {
         val ctx = appContext ?: return null
         if (!fileName.startsWith(PREFIX) || File(fileName).name != fileName) return null
@@ -104,10 +104,10 @@ object WatermarkImageStore {
     }
 
     /**
-     * 清理不再被任何工程引用的图片文件（启动时跑一次）。
+     * 清理不再被任何工作引用的图片文件（启动时跑一次）。
      *
-     * 为什么不在删除字段时立即删：同一张图可能被多个工程组引用（新建工程会复制当前工程），
-     * 也可能因为用户撤销/切工程组而"暂时"不被引用——按引用集合统一清理最简单可靠。
+     * 为什么不在删除字段时立即删：同一张图可能被多个工作组引用（新建工作会复制当前工作），
+     * 也可能因为用户撤销/切工作组而"暂时"不被引用——按引用集合统一清理最简单可靠。
      */
     fun deleteUnused(context: Context, keep: Set<String>) {
         runCatching {

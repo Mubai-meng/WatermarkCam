@@ -1,6 +1,9 @@
 package com.engcamera.camera
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
@@ -46,7 +50,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +117,7 @@ internal fun TodayEditWatermarkSheet(
     onSaveFieldEdit: (id: String, value: String, highlight: Boolean, pinTop: Boolean) -> Unit,
     onAddCustomField: (label: String, value: String, highlight: Boolean, pinTop: Boolean) -> Unit,
     onToggleLogo: (Boolean) -> Unit,
+    onPickLogo: (android.net.Uri) -> Unit,
     onOpenAdvanced: () -> Unit,
     onSaveAsNew: (String) -> Unit,
     onStyleOverallOpacity: (Int) -> Unit,
@@ -132,6 +136,9 @@ internal fun TodayEditWatermarkSheet(
     var view by remember { mutableStateOf(EwView.LIST) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var styleEntry by remember { mutableStateOf<WatermarkStyle?>(null) }
+    val logoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) onPickLogo(uri) }
 
     val editingField = editingId?.let { id -> state.fields.firstOrNull { it.id == id } }
     val curView = if (view == EwView.FIELD && editingField == null) EwView.LIST else view
@@ -158,6 +165,11 @@ internal fun TodayEditWatermarkSheet(
             dynamic = dynamic,
             onToggleField = onToggleField,
             onToggleLogo = onToggleLogo,
+            onPickLogo = {
+                logoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
             onOpenAdvanced = onOpenAdvanced,
             onOpenField = { id ->
                 editingId = id
@@ -240,6 +252,7 @@ private fun EwListLayer(
     dynamic: DynamicValues,
     onToggleField: (String, Boolean) -> Unit,
     onToggleLogo: (Boolean) -> Unit,
+    onPickLogo: () -> Unit,
     onOpenAdvanced: () -> Unit,
     onOpenField: (String) -> Unit,
     onOpenNewField: () -> Unit,
@@ -410,8 +423,9 @@ private fun EwListLayer(
                         item(key = "__logo__") {
                             EwLogoRow(
                                 enabled = state.logoEnabled,
+                                logoFile = state.logoFile,
                                 onToggle = onToggleLogo,
-                                onClick = onOpenAdvanced,
+                                onClick = onPickLogo,
                             )
                             EwDivider()
                         }
@@ -465,6 +479,39 @@ private fun EwListLayer(
                                 Spacer(Modifier.width(12.dp))
                                 Text(
                                     I18n.t("自定义内容"),
+                                    color = tc.sheetBlue,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        // 「打开原生水印编辑器」：保留完整编辑器入口（模板选项 / 图片水印 / 导航二维码等）
+                        item(key = "__native_editor__") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                                    .clickable(onClick = onOpenAdvanced)
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(tc.blueBg),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = null,
+                                        tint = tc.sheetBlue,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    I18n.t("打开原生水印编辑器"),
                                     color = tc.sheetBlue,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
@@ -541,10 +588,12 @@ private fun EwListLayer(
 @Composable
 private fun EwLogoRow(
     enabled: Boolean,
+    logoFile: String,
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
     val tc = todayColors()
+    val logoBmp = remember(logoFile) { com.engcamera.util.BrandLogo.current(logoFile) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -564,16 +613,23 @@ private fun EwLogoRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        // 右侧缩略图 + 红点（对标：品牌图行右侧是 logo 缩略图，不是箭头）
-        Box(contentAlignment = Alignment.TopEnd) {
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(tc.fieldBg)
-                    .border(1.dp, tc.border, RoundedCornerShape(4.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
+        // 右侧缩略图：显示当前品牌图（无自定义图时显示应用默认图标）
+        Box(
+            Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (logoBmp != null) Color.White else tc.fieldBg)
+                .border(1.dp, tc.border, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (logoBmp != null && !logoBmp.isRecycled) {
+                Image(
+                    bitmap = logoBmp.asImageBitmap(),
+                    contentDescription = I18n.t("品牌图"),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(22.dp),
+                )
+            } else {
                 Icon(
                     Icons.Default.Image,
                     contentDescription = I18n.t("品牌图"),
@@ -581,12 +637,6 @@ private fun EwLogoRow(
                     modifier = Modifier.size(17.dp),
                 )
             }
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(tc.red),
-            )
         }
     }
 }
@@ -628,17 +678,7 @@ private fun EwFieldRow(
 }
 
 @Composable
-private fun ewSwitchColors(): SwitchColors {
-    val tc = todayColors()
-    return SwitchDefaults.colors(
-        checkedThumbColor = Color.White,
-        checkedTrackColor = tc.switchOn,
-        checkedBorderColor = Color.Transparent,
-        uncheckedThumbColor = Color.White,
-        uncheckedTrackColor = tc.switchOffTrack,
-        uncheckedBorderColor = tc.switchOffBorder,
-    )
-}
+private fun ewSwitchColors(): SwitchColors = todaySwitchColors()
 
 @Composable
 private fun EwDivider() {
@@ -1362,6 +1402,7 @@ private fun EwStylePage(
                         ) {
                             listOf(
                                 0xFF2F7CF6L, 0xFF2BC4C4L, 0xFF00B578L, 0xFFFF8A00L, 0xFFF0413EL, 0xFF8B5CF6L,
+                                0xFF535E96L,
                             ).forEach { argb ->
                                 val sel = (style.accentColor and 0xFFFFFFL) == (argb and 0xFFFFFFL)
                                 Box(

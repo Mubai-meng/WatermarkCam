@@ -85,7 +85,7 @@ internal fun LocationFieldDialog(
     val canSubmit = !style.showLatLng || input == null || input?.point != null
     fun apply(save: Boolean) {
         if (!canSubmit) return
-        // 隐藏坐标行会保留已填好的数值，未完成的输入不会写入工程。
+        // 隐藏坐标行会保留已填好的数值，未完成的输入不会写入工作。
         val custom = input?.let { it.point ?: field.customCoordinates }
         val result = draft.copy(value = if (picked == null) draft.value else loc.address, customCoordinates = custom)
         onApply(result, style, false, save, continuous.takeUnless { frozen })
@@ -220,7 +220,7 @@ internal fun LocationFieldDialog(
                     ) {
                         Column(Modifier.weight(1f).padding(end = 6.dp)) {
                             Text(I18n.t("持续定位"), style = MaterialTheme.typography.titleSmall)
-                            Text(I18n.t("拍摄时高精度刷新，按工程保存"),
+                            Text(I18n.t("拍摄时高精度刷新，按工作保存"),
                                 style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
                         }
                         Switch(checked = continuous, onCheckedChange = null)
@@ -241,7 +241,7 @@ internal fun LocationFieldDialog(
         AlertDialog(
             onDismissRequest = { confirmContinuous = false },
             title = { Text(I18n.t("开启持续定位？")) },
-            text = { Text(I18n.t("拍摄时会持续使用高精度定位，增加耗电。此设置仅对当前工程生效。")) },
+            text = { Text(I18n.t("拍摄时会持续使用高精度定位，增加耗电。此设置仅对当前工作生效。")) },
             confirmButton = {
                 TextButton(onClick = { confirmContinuous = false; continuous = true }) {
                     Text(I18n.t("开启"))

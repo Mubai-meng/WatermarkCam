@@ -81,7 +81,7 @@ import kotlin.math.roundToInt
  * 搜索行：搜水印 ＋ 「我的(n)」/ 行业分类 ▾ / 品牌图 chips（横向滑动）
  * 2 列水印卡片网格：选中卡片蓝描边 + 居中「分享」「编辑」浮层胶囊；点卡片即时套用模板。
  *
- * 「团队水印」在本工程里对应既有「工程组」(ProjectGroups)：每组一份完整水印状态。
+ * 「团队水印」在本工作里对应既有「工作组」(ProjectGroups)：每组一份完整水印状态。
  * 对标规格见 ref/apk_analysis/UI_SPEC.md §2。
  */
 
@@ -619,7 +619,7 @@ private fun WmTemplateThumb(template: WatermarkTemplate) {
     WmStateThumb(fakeState)
 }
 
-/** 给定完整水印状态（工程组/模板示例）渲染透明底缩略图。 */
+/** 给定完整水印状态（工作组/模板示例）渲染透明底缩略图。 */
 @Composable
 private fun WmStateThumb(state: WatermarkState) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -650,7 +650,7 @@ private fun wmFakeState(template: WatermarkTemplate): WatermarkState =
                 id = "f_${def.type.name.lowercase()}_$idx",
                 type = def.type,
                 label = def.label,
-                value = if (def.type == FieldType.PROJECT_NAME) I18n.t("示例工程") else "",
+                value = if (def.type == FieldType.PROJECT_NAME) I18n.t("示例工作") else "",
                 enabled = def.enabled,
                 isTitle = def.isTitle,
                 deletable = def.deletable,
@@ -662,7 +662,7 @@ private fun wmFakeState(template: WatermarkTemplate): WatermarkState =
 /** 分类（按模板名归纳，够用即可；用户导入的模板单列「我的模板」）。 */
 private fun wmCategoryOf(t: WatermarkTemplate): String = when {
     t.name.contains("打卡") -> I18n.t("打卡")
-    t.name.contains("工程") -> I18n.t("工程")
+    t.name.contains("工作") -> I18n.t("工作")
     t.name.contains("巡逻") -> I18n.t("巡逻")
     t.builtIn -> I18n.t("通用")
     else -> I18n.t("我的模板")

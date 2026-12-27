@@ -11,9 +11,9 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
  * 右下角官方水印样式（v0.6.88，对齐今日水印相机设置「右下角官方水印」）：
  * - [OFF_PERSONAL] 不显示（个人拍照）
  * - [OFF_TEAM] 不显示（团队拍照）
- * - [TODAY] 显示官方水印（工程水印 / 相机真实可验）+ 照片防伪码
+ * - [TODAY] 显示官方水印（今日水印 / 相机真实可验）+ 照片防伪码
  *
- * 实际是否显示仍以当前工程 WatermarkState 的 marksEnabled / brandBadge / antiFake 为准；
+ * 实际是否显示仍以当前工作 WatermarkState 的 marksEnabled / brandBadge / antiFake 为准；
  * 这里保存「关闭时选的是哪一种不显示」，用于设置页回显与持久化。
  */
 enum class OfficialWatermarkStyle { OFF_PERSONAL, OFF_TEAM, TODAY }
@@ -106,7 +106,7 @@ data class WatermarkField(
      * 每个水印模板有一套自己的预设（字体/底色不同，发光色与渐变也不同），
      * 见 [com.engcamera.watermark.FieldHighlight]。
      *
-     * [highlightPreset] 是**编号**，切水印模板时编号原样带过去（工程模板第 1 个预设
+     * [highlightPreset] 是**编号**，切水印模板时编号原样带过去（工作模板第 1 个预设
      * → 液态玻璃第 1 个预设），所以每款模板的预设数保持一致。
      */
     val highlight: Boolean = false,
@@ -155,7 +155,7 @@ data class WatermarkStyle(
     val lineSpacingRatio: Float = 0.006f,     // 行距比例
     val cornerRatio: Float = 0.006f,          // 圆角比例
     // ---- 0.6.0 模板系统扩展（各模板按需使用）----
-    val layout: String = "CLASSIC",           // 原生布局标识（见 WatermarkRenderer；默认模板=经典工程蓝，v0.6.44）
+    val layout: String = "CLASSIC",           // 原生布局标识（见 WatermarkRenderer；默认模板=经典工作蓝，v0.6.44）
     val accentColor: Long = 0xFF1D4E89,       // 主题强调色（线条/竖条/角标）
     val borderColor: Long = 0xFFFFFFFF,       // 边框颜色（边框卡片等）
     val bgOpacity: Int = 100,                 // 背景不透明度百分比（0-100）
@@ -194,7 +194,7 @@ data class WatermarkStyle(
     val softShadowAlpha: Float = 0.30f,      // 中心深浅（0=全透 1=不透明）
     val softShadowSpread: Float = 0.7f,      // 扩散：中间档停靠位置（越大越向外延展）
     val softShadowColor: Long = 0xFF000000,  // 阴影颜色
-    // ---- v0.6.16 品牌 logo（仅 4 款工程模板：经典工程蓝/马克·工程/马克·工程白/今日·工程）----
+    // ---- v0.6.16 品牌 logo（仅 4 款工作模板：经典工作蓝/马克·工作/马克·工作白/今日·工作）----
     /** logo 容器边长 = 水印块宽 × 此比例（渲染侧再钳到 ≤0.5：超半宽标题就没位置了） */
     val logoSize: Float = 0.18f,
     // ---- v0.6.17 水印整体透明度（所有模板的模板选项顶部拉杆，10~100%）----
@@ -244,7 +244,7 @@ data class WatermarkStyle(
      * 只对全 CJK 地址生效（拉丁地址继续用 ", "）。
      */
     val addressDotSep: Boolean = false,
-    /** 空值沿用模板初始样式。手动选定的坐标设置在同一工程的普通模板间继承。 */
+    /** 空值沿用模板初始样式。手动选定的坐标设置在同一工作的普通模板间继承。 */
     val coordinateStyle: CoordinateStyle? = null,
     /** 仅在照片扩展底栏中使用的底色，保持 JPEG 成片与编辑预览一致。 */
     val photoFooterColor: Long = 0xFF202831L,
@@ -288,7 +288,7 @@ data class WatermarkState(
     val style: WatermarkStyle = WatermarkStyle(),
     /**
      * 归一化中心点 0..1；**默认左下角**（v0.6.44，用户需求 2026-11-23：首次安装默认
-     * 经典工程蓝 + 左下角）。
+     * 经典工作蓝 + 左下角）。
      * 参照系为重力（v0.6.4，用户拍板 2026-10-16）：「下方」=物理重力方向（桌面所在侧），
      * 与持机方向无关——竖屏在画面下缘，横屏/倒置仍稳定在物理下方；
      * 预览显示由浮层按量化重力角转到屏幕系，成片显示系=重力系直接落位。
@@ -299,7 +299,7 @@ data class WatermarkState(
     val rotationDeg: Float = 0f,
     /** 重力跟随开启后按重力 90° 量化旋转水印文字；位置（锚点）恒为重力参照系 */
     val followGravity: Boolean = true,
-    /** 当前水印模板 id（默认=经典工程蓝，v0.6.44；内置见 TemplatePresets，用户导入的存 DataStore） */
+    /** 当前水印模板 id（默认=经典工作蓝，v0.6.44；内置见 TemplatePresets，用户导入的存 DataStore） */
     val templateId: String = "classic",
     // ---- v0.6.16 防伪码 ----
     /**
@@ -319,7 +319,7 @@ data class WatermarkState(
      * 属用户主动选择（编辑器对话框里会写明）。
      */
     val antiFakeCode: String = "",
-    // ---- v0.6.16 品牌 logo（4 款工程模板标题栏左侧；默认关=不显示）----
+    // ---- v0.6.16 品牌 logo（4 款工作模板标题栏左侧；默认关=不显示）----
     val logoEnabled: Boolean = false,
     /** 自定义 logo 文件名（空=用 app 图标；实际文件在 filesDir/brand_logo/ 下） */
     val logoFile: String = "",
@@ -331,13 +331,13 @@ data class WatermarkState(
      */
     val brandBadge: Boolean = true,
     /**
-     * 外部导入的角标图片文件名（空 = 内置默认文字角标「工程水印 / 相机 真实可验」，
+     * 外部导入的角标图片文件名（空 = 内置默认文字角标「今日水印 / 相机 真实可验」，
      * 代码绘制不打包图片；实际文件在 filesDir/brand_badge/ 下）。
      */
     val brandBadgeFile: String = "",
     /**
      * 角标三行文字的自定义值（v0.6.31 用户需求 2026-11-15「文字也加入可以自定义编辑」）。
-     * 空 = 用默认文案（工程水印 / 相机 / 真实可验）。
+     * 空 = 用默认文案（今日水印 / 相机 / 真实可验）。
      * 只在「未导入图片」时生效——导入图片后整块由图片替代，文字不再绘制。
      */
     val brandBadgeLine1: String = "",
@@ -349,7 +349,7 @@ data class WatermarkState(
      * 只在「使用了自定义图片」时由编辑器拉杆控制；文字角标不受影响。
      */
     val brandBadgeScale: Float = 1f,
-    /** 照片的第十个位置。保留原锚点给录像及旧版模板，旧工程默认在图内。 */
+    /** 照片的第十个位置。保留原锚点给录像及旧版模板，旧工作默认在图内。 */
     val photoFooter: Boolean = false,
 )
 
@@ -392,8 +392,8 @@ fun defaultFields(): List<WatermarkField> = listOf(
     WatermarkField(
         id = "f_project",
         type = FieldType.PROJECT_NAME,
-        label = "工程名称",
-        value = "工程施工记录",
+        label = "工作名称",
+        value = "工作施工记录",
         isTitle = true,
         deletable = false,
     ),
@@ -451,7 +451,7 @@ data class TemplateFieldDef(
     val isTitle: Boolean = false,
     /** true=启用状态恒用模板默认、不跟随用户存量（如今日·打卡的天气默认关，用户需求 2026-10-31） */
     val forceEnabled: Boolean = false,
-    /** 重置当前工程时恢复的字段值（v266）：经典模板标题=「工程施工记录」；
+    /** 重置当前工作时恢复的字段值（v266）：经典模板标题=「工作施工记录」；
      *  空串=重置为空、渲染回落显示 label（如巡逻标题回落「工作记录」，用户需求 2026-11-07） */
     val defaultValue: String = "",
 )
@@ -488,22 +488,22 @@ data class WatermarkTemplate(
     val anchorY: Float? = null,
 )
 
-/** 工程组条目：一个工程 = 一份完整水印状态（字段/样式/位置） */
+/** 工作组条目：一个工作 = 一份完整水印状态（字段/样式/位置） */
 @Serializable
 data class ProjectGroupEntry(
     val id: String,
     val name: String,
     val state: WatermarkState,
-    /** 只属于本工程，不随水印模板导入、导出或复制到新工程。 */
+    /** 只属于本工作，不随水印模板导入、导出或复制到新工作。 */
     val continuousLocation: Boolean = false,
 )
 
-/** 工程组存储：列表 + 当前选中的工程 id */
+/** 工作组存储：列表 + 当前选中的工作 id */
 @Serializable
 data class ProjectGroups(
     val current: String = "default",
     val projects: List<ProjectGroupEntry> = listOf(
-        ProjectGroupEntry("default", "默认工程", WatermarkState()),
+        ProjectGroupEntry("default", "默认工作", WatermarkState()),
     ),
 ) {
     val currentEntry: ProjectGroupEntry? get() = projects.firstOrNull { it.id == current }

@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
 
 /**
- * 工程组品牌图标：三条横线，最下面一条末端带三角（表示一组配置的集合/切换）。
+ * 工作组品牌图标：三条横线，最下面一条末端带三角（表示一组配置的集合/切换）。
  * 编辑器悬浮按钮与相机页快捷按钮共用；线条粗细随尺寸等比缩放。
  */
 @Composable

@@ -4,7 +4,9 @@ import android.content.Context
 import android.location.Address
 import android.location.Geocoder
 import com.engcamera.data.AddressParts
+import com.engcamera.data.AmapWebConfig
 import com.engcamera.data.assembleAddress
+import com.engcamera.location.AmapWebPlace
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
@@ -70,6 +72,13 @@ object PlaceSearch {
     private const val PAGE_LIMIT = 50
     private const val TIMEOUT_MS = 4_500L
     private const val ONLINE_TIMEOUT_MS = 10_000L
+    /** 高德可用时最多等待的毫秒数；超时/失败后照旧走系统 Geocoder + Photon */
+    private const val AMAP_FIRST_WAIT_MS = 4_000L
+
+    private fun amapKeyOrNull(key: String): String? {
+        val normalized = AmapWebConfig.normalizeKey(key)
+        return normalized.takeIf { AmapWebConfig.isValidKey(it) }
+    }
     val categorySuggestions = PlaceCategory.entries.take(8).map { it.label }
 
     fun isCategory(query: String): Boolean = PlaceCategory.fromQuery(query) != null
@@ -82,13 +91,14 @@ object PlaceSearch {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val photonIO = Dispatchers.IO.limitedParallelism(3)
 
-    /** 两路并发，各发一次。回调与返回值都在调用方的协程中交付，切换关键词即取消。 */
+    /** 三路并发（系统 Geocoder / Photon / 高德 Web，高德需配置有效 Key）。回调与返回值都在调用方协程交付，切换关键词即取消。 */
     suspend fun search(
         query: String,
         near: Pair<Double, Double>,
         context: Context,
         localOnly: Boolean = true,
         onPartial: ((List<Result>) -> Unit)? = null,
+        amapKey: String = "",
     ): List<Result> = coroutineScope {
         val q = normalizeQuery(query)
         if (q.isBlank()) return@coroutineScope emptyList()
@@ -118,6 +128,32 @@ object PlaceSearch {
         val online = async(Dispatchers.Default) {
             photon(lookup.params, lookup.category)?.mapNotNull { resultFor(it, near) }
         }
+        val amap = async(Dispatchers.Default) {
+            val key = amapKeyOrNull(amapKey) ?: return@async null
+            AmapWebPlace.search(
+                query = q,
+                lat = near.first,
+                lng = near.second,
+                key = key,
+                localOnly = localOnly,
+                category = lookup.category,
+            )?.mapNotNull { resultFor(it, near) }
+        }
+
+        // 高德可用时优先：国内 POI 与地址层级远好于 OSM。等待窗口内拿到就与已完成的系统 /
+        // 在线结果合并后直接返回，不再等较慢的另一路；超时、失败或无结果则完整走原有链路。
+        val amapFirst = runCatching {
+            withTimeoutOrNull(AMAP_FIRST_WAIT_MS) { amap.await() }
+        }.getOrNull()
+        if (!amapFirst.isNullOrEmpty()) {
+            val extra = listOfNotNull(
+                if (system.isCompleted) runCatching { system.await() }.getOrNull() else null,
+                if (online.isCompleted) runCatching { online.await() }.getOrNull() else null,
+            ).flatten()
+            listOf(system, online, amap).forEach { if (it.isActive) it.cancel() }
+            return@coroutineScope ranked(amapFirst + extra)
+        }
+        if (amap.isActive) amap.cancel()
 
         val results = collectPlaces(system, online, hasOrigin = lookup.hasOrigin, query = q) { first ->
             if (onPartial != null) {
@@ -185,17 +221,46 @@ object PlaceSearch {
         return first.orEmpty() + second.orEmpty()
     }
 
-    /** 真正的周边地点，一次半径反查代替拿整座城市的名字反复搜索。 */
+    /** 真正的周边地点：配置高德 Key 时优先高德周边 POI（按距离排序），失败/为空/超时回退 Photon。 */
     suspend fun nearby(
         near: Pair<Double, Double>,
+        amapKey: String = "",
     ): List<Result> = withContext(Dispatchers.Default) {
         val (lat, lon) = biasFor(near) ?: return@withContext emptyList()
-        val addresses = photon("reverse?lat=$lat&lon=$lon&radius=6&limit=30")
-            ?: throw IOException("Nearby search unavailable")
-        val places = addresses.mapNotNull { resultFor(it, near) }
-            .filter { it.distanceMeters in 0.0..CATEGORY_RADIUS_M }
-        rankPlaces("", places, localOnly = true)
+        val key = amapKeyOrNull(amapKey)
+        if (key == null) {
+            val addresses = photon("reverse?lat=$lat&lon=$lon&radius=6&limit=30")
+                ?: throw IOException("Nearby search unavailable")
+            return@withContext rankedNearby(addresses.mapNotNull { resultFor(it, near) })
+        }
+        val photonDeferred = async {
+            runCatching { photon("reverse?lat=$lat&lon=$lon&radius=6&limit=30") }.getOrNull()
+        }
+        val amapDeferred = async {
+            AmapWebPlace.around(lat, lon, key, radius = AmapWebPlace.NEARBY_RADIUS_M)
+        }
+        val amapPlaces = runCatching {
+            withTimeoutOrNull(AMAP_FIRST_WAIT_MS) { amapDeferred.await() }
+        }.getOrNull()
+        if (!amapPlaces.isNullOrEmpty()) {
+            val extra = if (photonDeferred.isCompleted) {
+                runCatching { photonDeferred.await() }.getOrNull()
+            } else {
+                photonDeferred.cancel()
+                null
+            }
+            return@withContext rankedNearby(
+                amapPlaces.mapNotNull { resultFor(it, near) } +
+                    extra.orEmpty().mapNotNull { resultFor(it, near) },
+            )
+        }
+        if (amapDeferred.isActive) amapDeferred.cancel()
+        val addresses = photonDeferred.await() ?: throw IOException("Nearby search unavailable")
+        rankedNearby(addresses.mapNotNull { resultFor(it, near) })
     }
+
+    private fun rankedNearby(places: List<Result>): List<Result> =
+        rankPlaces("", places.filter { it.distanceMeters in 0.0..CATEGORY_RADIUS_M }, localOnly = true)
 
     /** 打开面板时即可选用已有定位；位置更新后不复用上个工地的旧地址。 */
     fun currentPlace(near: Pair<Double, Double>, current: AddressParts): Result? =

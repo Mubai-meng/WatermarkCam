@@ -373,7 +373,7 @@ private fun TemplateThumb(template: WatermarkTemplate, modifier: Modifier) {
                         id = "f_${it.type.name.lowercase()}_$idx",
                         type = it.type,
                         label = it.label,
-                        value = if (it.type == FieldType.PROJECT_NAME) I18n.t("示例工程") else "",
+                        value = if (it.type == FieldType.PROJECT_NAME) I18n.t("示例工作") else "",
                         enabled = it.enabled,
                         isTitle = it.isTitle,
                         deletable = it.deletable,

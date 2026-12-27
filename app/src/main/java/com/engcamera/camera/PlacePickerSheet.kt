@@ -154,7 +154,9 @@ internal fun PlacePickerSheet(
     val favorites by vm.placeFavorites.collectAsState()
     val denied by vm.locationPermissionDenied.collectAsState()
     val disabled by vm.locationServiceDisabled.collectAsState()
+    val amapConfig by vm.amapWebConfig.collectAsState()
 
+    val amapReady = amapConfig.enabled && amapConfig.keyValid
     val locationField = watermark.fields.firstOrNull { it.type == FieldType.LOCATION }
     val picked = locationField?.pickedAddress
     val locked = picked != null
@@ -440,6 +442,19 @@ internal fun PlacePickerSheet(
                             }
                         } else {
                             LazyColumn(Modifier.fillMaxSize()) {
+                                if (!showFavorites && !amapReady && query.isEmpty()) {
+                                    item(key = "amap-hint") {
+                                        Text(
+                                            I18n.t("附近地点来自 OpenStreetMap，数量有限；在相机设置 →「高德地址服务」填写高德 Web 服务 Key 后可获得更丰富的附近地址。"),
+                                            color = tc.subInk,
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
                                 if (query.isNotEmpty() && !showFavorites) {
                                     item(key = "manual") {
                                         ManualUseRow(query) {

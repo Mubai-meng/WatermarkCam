@@ -65,7 +65,7 @@ internal class CollagePreviewSource(
     val items = photos.ifEmpty {
         val dynamic = DynamicValues(
             time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()),
-            location = I18n.t("示例工程 · 1 号楼"),
+            location = I18n.t("示例工作 · 1 号楼"),
             weather = I18n.t("晴 26℃"),
         )
         List(4) { index ->

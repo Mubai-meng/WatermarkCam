@@ -113,7 +113,7 @@ internal object PhotoFooter {
         val codeWidth = basis * .22f
         var width = 0f
         val inset = WatermarkRenderer.drawFrameMarks(
-            Canvas(), basis, basis, state, AntiCounterfeit.PLACEHOLDER, null, badge = badge,
+            Canvas(), basis, basis, state, AntiCounterfeit.previewCode(), null, badge = badge,
             measureWidth = { width = maxOf(width, it) }, codeWidthLimit = codeWidth,
         )
         val right = basis - AntiCounterfeit.stripRightInset(basis.toFloat())
@@ -221,7 +221,7 @@ internal object PhotoFooter {
                 }
             }
             val manual = state.antiFakeCode.trim().takeIf { it.length == AntiCounterfeit.LENGTH }
-            var code = manual ?: AntiCounterfeit.PLACEHOLDER
+            var code = manual ?: AntiCounterfeit.previewCode()
             val content = arrange(
                 text, images(state, basis), qr(state, values, w, h), marks(state, w) { code },
                 w, h, gap,

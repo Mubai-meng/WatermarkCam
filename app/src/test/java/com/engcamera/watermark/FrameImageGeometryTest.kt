@@ -21,15 +21,18 @@ class FrameImageGeometryTest {
     private fun equal(expected: Float, actual: Float) = assertEquals(expected, actual, 0.001f)
 
     @Test fun topRightIgnoresTextAndWebBlockSizeAndUsesTheMainWatermarkInset() {
+        // 边距与主水印共用 watermarkEdgeMargin（0.0236 × 短边，2026-12-26 对齐今日水印相机时由 0.015 调整）
+        val margin = watermarkEdgeMargin(1080, 1920)
+        assertEquals(25, margin)
         for (b in listOf(text, text.copy(centerX = 744f, width = 788f, height = 820f), null)) {
             val p = ImageWatermark.placementForAspect(image, 2f, b, 1080, 1920)
-            equal(16f, 1080 - p.cx - p.w / 2)
-            equal(16f, p.cy - p.h / 2)
+            equal(margin.toFloat(), 1080 - p.cx - p.w / 2)
+            equal(margin.toFloat(), p.cy - p.h / 2)
             equal(324f, p.w)
             assertTrue(ImageWatermark.aboveBlock(5, image))
         }
         assertEquals(4, watermarkEdgeMargin(160, 240))
-        assertEquals(16, watermarkEdgeMargin(1920, 1080))
+        assertEquals(margin, watermarkEdgeMargin(1920, 1080))
     }
 
     @Test fun allNineGridAnchorsUseRotatedImageOutlineEvenOnOversizedPortraitPictures() {

@@ -6,7 +6,7 @@ internal fun <T> List<T>.moveGridItem(from: Int, to: Int): List<T> {
     return toMutableList().apply { add(to, removeAt(from)) }
 }
 
-/** 只接受现有工程 ID 的完整排列。取当前条目而非拖动开始时的快照，保留期间的编辑。 */
+/** 只接受现有工作 ID 的完整排列。取当前条目而非拖动开始时的快照，保留期间的编辑。 */
 internal fun ProjectGroups.reorderedProjects(ids: List<String>): ProjectGroups {
     if (ids.size != projects.size || ids.indices.all { ids[it] == projects[it].id }) return this
     val byId = projects.associateByTo(HashMap<String, ProjectGroupEntry>()) { it.id }

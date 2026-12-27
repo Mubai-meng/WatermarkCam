@@ -147,7 +147,7 @@ object WatermarkRenderer {
         }
     }
 
-    /** 这里拆的是本次排版用的行，工程中的位置仍然是一个字段。 */
+    /** 这里拆的是本次排版用的行，工作中的位置仍然是一个字段。 */
     private data class BodyLine(val field: WatermarkField, val value: String, val coordinate: Boolean = false) {
         val label: String get() = if (coordinate) I18n.t("经纬度") else I18n.t(this.field.label)
         val full: String get() = if (label.isBlank()) value else "$label：$value"
@@ -303,7 +303,7 @@ object WatermarkRenderer {
         return ((a.toLong() and 0xFF) shl 24) or (color and 0x00FFFFFF)
     }
 
-    /** 经典工程蓝：标题色条 + 正文黑块连续背景（原始样式） */
+    /** 经典工作蓝：标题色条 + 正文黑块连续背景（原始样式） */
     private fun renderClassic(state: WatermarkState, canvasWidth: Int, dynamic: DynamicValues): Block {
         val style = state.style
         // 品牌 logo（v0.6.16）：容器贴标题条最左，标题让出容器宽（先换行再省略）
@@ -608,7 +608,7 @@ object WatermarkRenderer {
         return Block(bitmap)
     }
 
-    // ================= 打卡/工程记录系列（2026-10-30：像素级仿参考图五款） =================
+    // ================= 打卡/工作记录系列（2026-10-30：像素级仿参考图五款） =================
     // 几何/配色常量 = 1920 宽参考图实测 px ÷ 1920；字体保持应用默认（不仿字体），
     // 字号取参考字宽/字高估计中值。标签两端对齐（2~4 字 CJK 均布在固定字宽格）。
 
@@ -789,7 +789,7 @@ object WatermarkRenderer {
         return LRow(label, value, natural)
     }
 
-    /** 今日·工程：蓝标题条（左圆点+居中标题）+ 半透明浅色正文、深色文字、标签两端对齐 */
+    /** 今日·工作：蓝标题条（左圆点+居中标题）+ 半透明浅色正文、深色文字、标签两端对齐 */
     private fun renderTodayCard(state: WatermarkState, canvasWidth: Int, dynamic: DynamicValues): Block {
         val style = state.style
         val w = canvasWidth.coerceAtLeast(1).toFloat()
@@ -1678,9 +1678,9 @@ object WatermarkRenderer {
     }
 
     /**
-     * 马克·工程 / 马克·工程白：蓝标题条 + 标签字段行（两端对齐、值列悬挂换行）。
-     * dark（工程）= 深色半透明正文白字 + 底部通栏"施工单位"输入条（accent 20%、空白显示占位）；
-     * light（工程白）= 白色半透明正文黑字 + 标题左侧橙方块 + 末尾经纬度行。
+     * 马克·工作 / 马克·工作白：蓝标题条 + 标签字段行（两端对齐、值列悬挂换行）。
+     * dark（工作）= 深色半透明正文白字 + 底部通栏"施工单位"输入条（accent 20%、空白显示占位）；
+     * light（工作白）= 白色半透明正文黑字 + 标题左侧橙方块 + 末尾经纬度行。
      */
     private fun renderMarkCard(
         state: WatermarkState,
@@ -1718,7 +1718,7 @@ object WatermarkRenderer {
         // 品牌 logo（v0.6.16）：容器贴标题条最左，标题区=剩余宽度，居中（先换行再省略）
         val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile) else null
         val box = logoBoxSize(style, blockW, logo)
-        // 有 logo：容器右侧起排；无 logo：保持原内缩（工程白给强调方块让位，其余满宽居中）
+        // 有 logo：容器右侧起排；无 logo：保持原内缩（工作白给强调方块让位，其余满宽居中）
         val titleX = if (box > 0f) box + w * 0.006f
         else if (lightBody) squareX + square else 0f
         val titleW = if (box > 0f) (blockW - titleX).coerceAtLeast(blockW * 0.3f)
@@ -1740,8 +1740,8 @@ object WatermarkRenderer {
         enabled.filter { !it.isTitle }.forEach { f ->
             when {
                 f.type == FieldType.DATETIME -> {
-                    // 时间走用户所选格式（v0.6.18 用户需求）：马克·工程默认带星期、
-                    // 工程白默认点分日期，两者都是单行文字，可在编辑器里改；
+                    // 时间走用户所选格式（v0.6.18 用户需求）：马克·工作默认带星期、
+                    // 工作白默认点分日期，两者都是单行文字，可在编辑器里改；
                     // 解析不出时间时退回原文本（不吞用户输入）
                     val text = displayText(f, dynamic, style)
                     val labelTxt = if (lightBody && f.label.isNotBlank()) {
@@ -1789,7 +1789,7 @@ object WatermarkRenderer {
         if (actualBarH > 0f) {
             bg.color = style.titleBgColor.toInt()
             canvas.drawRect(0f, 0f, blockW.toFloat(), actualBarH, bg)
-            // 有 logo 时：白底容器贴最左（工程白的强调方块让位，避免压住容器）
+            // 有 logo 时：白底容器贴最左（工作白的强调方块让位，避免压住容器）
             if (box > 0f && logo != null) {
                 drawLogoBox(canvas, box, actualBarH, logo)
             } else if (lightBody) {

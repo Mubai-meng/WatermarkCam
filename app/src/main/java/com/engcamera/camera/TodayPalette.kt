@@ -3,7 +3,12 @@ package com.engcamera.camera
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import com.engcamera.ui.theme.LocalAppDarkTheme
 
 /**
@@ -201,3 +206,22 @@ private val DarkTodayColors = TodayColors(
 @Composable
 @ReadOnlyComposable
 internal fun todayColors(): TodayColors = if (LocalAppDarkTheme.current) DarkTodayColors else LightTodayColors
+
+/** 主界面/设置页统一字号：不跟随系统字体缩放，避免大字号下卡片文字截断、布局变形。 */
+@Composable
+@ReadOnlyComposable
+internal fun fixedSp(base: Float): TextUnit = (base / LocalDensity.current.fontScale).sp
+
+/** 主界面/设置页统一开关配色：绿色开启轨、白色滑块、浅灰关闭轨（与编辑水印面板一致）。 */
+@Composable
+internal fun todaySwitchColors(): SwitchColors {
+    val tc = todayColors()
+    return SwitchDefaults.colors(
+        checkedThumbColor = Color.White,
+        checkedTrackColor = tc.switchOn,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = Color.White,
+        uncheckedTrackColor = tc.switchOffTrack,
+        uncheckedBorderColor = tc.switchOffBorder,
+    )
+}

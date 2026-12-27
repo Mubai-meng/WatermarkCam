@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * 语义上是「防截图/防挪用」的底纹，与拍摄水印（[WatermarkState]）是两个东西：
  * - 层级：**原图之上、拍摄水印之下**（用户明确要求"不能压在我们拍摄的水印上面"）
- * - 归属：全局一份（不分工程组）——它描述的是"这台设备拍出来的东西属于谁"，
- *   与具体工程的标题/位置无关
+ * - 归属：全局一份（不分工作组）——它描述的是"这台设备拍出来的东西属于谁"，
+ *   与具体工作的标题/位置无关
  *
  * 参数全部是相对画面短边的比例，预览（任意尺寸的框）与成片（任意分辨率）等比一致。
  */
@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class FullScreenWatermark(
     /** 开关（默认关：不能凭空给用户照片加东西） */
     val enabled: Boolean = false,
-    /** 平铺文字（默认「工程水印相机」） */
-    val text: String = "工程水印相机",
+    /** 平铺文字（默认「工作水印相机」） */
+    val text: String = "工作水印相机",
     /** 文字颜色（ARGB，默认灰色半透明） */
     val color: Long = 0x66B0B0B0L,
     /** 字号 = 画面短边 × 此比例（v0.6.56 用户定 3.0%） */

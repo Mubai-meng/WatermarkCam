@@ -8,7 +8,7 @@ import org.junit.Test
 
 class TemplateOrderTest {
     private val imported = WatermarkTemplate(
-        "user", "经典工程蓝", builtIn = false, snapshot = WatermarkState(logoFile = "customer.png"),
+        "user", "经典工作蓝", builtIn = false, snapshot = WatermarkState(logoFile = "customer.png"),
     )
     private val all = TemplatePresets.all + imported
     private val ids = all.map { it.id }

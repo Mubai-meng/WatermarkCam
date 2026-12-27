@@ -8,7 +8,7 @@ package com.engcamera.data
 object TemplatePresets {
 
     private val stdFields = listOf(
-        TemplateFieldDef(FieldType.PROJECT_NAME, "工程名称", isTitle = true, defaultValue = "工程施工记录"),
+        TemplateFieldDef(FieldType.PROJECT_NAME, "工作名称", isTitle = true, defaultValue = "工作施工记录"),
         TemplateFieldDef(FieldType.DATETIME, "时间"),
         TemplateFieldDef(FieldType.LOCATION, "位置"),
         TemplateFieldDef(FieldType.WEATHER, "天气"),
@@ -58,7 +58,7 @@ object TemplatePresets {
         // ---------- 原生 ----------
         WatermarkTemplate(
             id = "classic",
-            name = "经典工程蓝",
+            name = "经典工作蓝",
             style = style("CLASSIC") { copy(recDot = true, recDotColor = 0xFFFFC107L) },
             fields = stdFields,
             options = listOf(
@@ -112,11 +112,11 @@ object TemplatePresets {
                 TemplateOptionDef("glassBlurRadius", "模糊半径", "slider", 0f, 50f),
             ),
         ),
-        // ---------- 原生·打卡/工程记录系列（2026-10-30 像素级仿参考图五款；2026-10-31 修订并
+        // ---------- 原生·打卡/工作记录系列（2026-10-30 像素级仿参考图五款；2026-10-31 修订并
         //            新增今日·打卡1。排序在经典蓝/液态玻璃之后，原有内置模板顺延，网页模板仍殿后） ----------
         WatermarkTemplate(
             id = "today_card",
-            name = "今日·工程",
+            name = "今日·工作",
             style = style("TODAY_CARD") {
                 copy(
                     maxWidthRatio = 0.594f,
@@ -132,7 +132,7 @@ object TemplatePresets {
                 )
             },
             fields = listOf(
-                TemplateFieldDef(FieldType.PROJECT_NAME, "工程名称", isTitle = true, defaultValue = "工程施工记录"),
+                TemplateFieldDef(FieldType.PROJECT_NAME, "工作名称", isTitle = true, defaultValue = "工作施工记录"),
                 TemplateFieldDef(FieldType.NOTE, "备注", deletable = true),
                 TemplateFieldDef(FieldType.DATETIME, "拍摄时间"),
                 TemplateFieldDef(FieldType.WEATHER, "天气"),
@@ -289,7 +289,7 @@ object TemplatePresets {
         ),
         WatermarkTemplate(
             id = "mark_card",
-            name = "马克·工程",
+            name = "马克·工作",
             style = style("MARK_CARD") {
                 copy(
                     maxWidthRatio = 0.555f,
@@ -301,12 +301,12 @@ object TemplatePresets {
                     bodyTextColor = 0xFFFFFFFF,
                     accentColor = 0xFF00A3FF,
                     weatherEmoji = false,
-                    // 马克·工程默认「日期 + 星期 + 时分」（v0.6.18：编辑器里可改格式）
+                    // 马克·工作默认「日期 + 星期 + 时分」（v0.6.18：编辑器里可改格式）
                     timeFormat = com.engcamera.util.TimeFormat.WEEKDAY,
                 )
             },
             fields = listOf(
-                TemplateFieldDef(FieldType.PROJECT_NAME, "工程名称", isTitle = true, defaultValue = "工程施工记录"),
+                TemplateFieldDef(FieldType.PROJECT_NAME, "工作名称", isTitle = true, defaultValue = "工作施工记录"),
                 TemplateFieldDef(FieldType.DATETIME, "时间"),
                 TemplateFieldDef(FieldType.WEATHER, "天气"),
                 TemplateFieldDef(FieldType.LOCATION, "地点"),
@@ -330,7 +330,7 @@ object TemplatePresets {
         ),
         WatermarkTemplate(
             id = "mark_card_light",
-            name = "马克·工程白",
+            name = "马克·工作白",
             style = style("MARK_CARD_LIGHT") {
                 copy(
                     maxWidthRatio = 0.555f,
@@ -342,12 +342,12 @@ object TemplatePresets {
                     bodyTextColor = 0xFF1A1A1A,
                     accentColor = 0xFFFEB800,
                     weatherEmoji = false,
-                    // 马克·工程白默认「点分日期 + 时分」（v0.6.18：编辑器里可改格式）
+                    // 马克·工作白默认「点分日期 + 时分」（v0.6.18：编辑器里可改格式）
                     timeFormat = com.engcamera.util.TimeFormat.DOT_DATE,
                 )
             },
             fields = listOf(
-                TemplateFieldDef(FieldType.PROJECT_NAME, "工程名称", isTitle = true, defaultValue = "工程施工记录"),
+                TemplateFieldDef(FieldType.PROJECT_NAME, "工作名称", isTitle = true, defaultValue = "工作施工记录"),
                 TemplateFieldDef(FieldType.DATETIME, "时间"),
                 TemplateFieldDef(FieldType.WEATHER, "天气"),
                 TemplateFieldDef(FieldType.LOCATION, "地点"),
@@ -410,7 +410,7 @@ object TemplatePresets {
                 // 黄块标题（v0.6.51，用户需求 2026-12-01）：原「执勤巡逻」写死在渲染器里，
                 // 现改为不可删除的副标题字段，留空回落默认文案「执勤巡逻」
                 TemplateFieldDef(FieldType.SUBTITLE, "副标题"),
-                // 右侧"工作记录"才是标题字段（走工程名称，值空时显示标签）
+                // 右侧"工作记录"才是标题字段（走工作名称，值空时显示标签）
                 TemplateFieldDef(FieldType.PROJECT_NAME, "工作记录", isTitle = true),
                 TemplateFieldDef(FieldType.DATETIME, "时间"),
                 TemplateFieldDef(FieldType.LOCATION, "地点"),

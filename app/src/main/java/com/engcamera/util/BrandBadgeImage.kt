@@ -9,7 +9,7 @@ import java.io.File
 /**
  * 右下角品牌角标的**外部导入图片**存储（v0.6.31，Issue #5 用户需求 2026-11-15）。
  *
- * 与 [BrandLogo]（4 款工程模板标题栏左侧的 logo）是两个独立东西：
+ * 与 [BrandLogo]（4 款工作模板标题栏左侧的 logo）是两个独立东西：
  * - 目录独立 `filesDir/brand_badge/`、前缀独立 `badge_`
  *   原因：`BrandLogo.deleteOld` 按 `logo_` 前缀清理，若共用一个目录会互删对方的图。
  * - 缓存独立，互不影响。

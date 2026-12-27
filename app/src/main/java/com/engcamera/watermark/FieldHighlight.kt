@@ -15,7 +15,7 @@ import com.engcamera.data.WatermarkStyle
  *
  * 只描述**效果**：字号倍率 / 加粗 / 外发光 / 渐变字 / 字距。
  * 具体颜色不写死在这里——由 [FieldHighlight.palette] 按当前水印模板的配色解出，
- * 这样同一个「第 1 个预设」在工程蓝=浅蓝霓虹、在打卡模板=金黄霓虹，
+ * 这样同一个「第 1 个预设」在工作蓝=浅蓝霓虹、在打卡模板=金黄霓虹，
  * 符合用户要求「每种模板的备注高亮不一样、各有专属模板」。
  */
 data class HighlightPreset(

@@ -59,22 +59,22 @@ import com.engcamera.i18n.I18n
 import com.engcamera.ui.theme.ChromeScrim
 import kotlinx.coroutines.flow.StateFlow
 
-/** 工程组操作接口：编辑器与相机页共用同一套管理能力 */
+/** 工作组操作接口：编辑器与相机页共用同一套管理能力 */
 interface ProjectGroupHandler {
     val projects: StateFlow<ProjectGroups>
     fun selectProject(id: String)
     fun reorderProjects(ids: List<String>)
 
-    /** nameEdited=用户改过预填名（配合"新建工程标题联动"开关，工程名写入新工程标题） */
+    /** nameEdited=用户改过预填名（配合"新建工作标题联动"开关，工作名写入新工作标题） */
     fun createProject(name: String, nameEdited: Boolean = false): String
     fun deleteProjects(ids: Set<String>)
     fun renameProject(id: String, name: String)
 
-    /** 批量重置勾选的工程：模板/样式/宽度/字段值全部回默认（保留各自锚点与重力设置） */
+    /** 批量重置勾选的工作：模板/样式/宽度/字段值全部回默认（保留各自锚点与重力设置） */
     fun resetProjects(ids: Set<String>)
 }
 
-/** 相机页与编辑器共用同一份工程顺序和水印配置。 */
+/** 相机页与编辑器共用同一份工作顺序和水印配置。 */
 @Composable
 fun ProjectGroupSelector(
     visible: Boolean,
@@ -118,7 +118,7 @@ fun ProjectGroupSelector(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxPanelHeight = maxHeight * 0.78f
-        // 用固定的短距离替代整块面板高度，工程数增多时滑动速度也保持一致。
+        // 用固定的短距离替代整块面板高度，工作数增多时滑动速度也保持一致。
         val lift = with(LocalDensity.current) { 28.dp.roundToPx() }
 
         // 遮罩：独立淡入淡出
@@ -212,10 +212,10 @@ fun ProjectGroupSelector(
         if (showResetConfirm) {
             AlertDialog(
                 onDismissRequest = { showResetConfirm = false },
-                title = { Text(I18n.t("重置勾选的工程")) },
+                title = { Text(I18n.t("重置勾选的工作")) },
                 text = {
                     Text(
-                        I18n.t("是否重置勾选的 {n} 个工程的水印为默认值？它们的模板、样式、宽度与全部字段值将恢复默认（水印位置保留）。")
+                        I18n.t("是否重置勾选的 {n} 个工作的水印为默认值？它们的模板、样式、宽度与全部字段值将恢复默认（水印位置保留）。")
                             .replace("{n}", "${pendingDelete.size}"),
                     )
                 },
@@ -236,10 +236,10 @@ fun ProjectGroupSelector(
         if (showDeleteConfirm) {
             AlertDialog(
                 onDismissRequest = { showDeleteConfirm = false },
-                title = { Text(I18n.t("删除工程")) },
+                title = { Text(I18n.t("删除工作")) },
                 text = {
                     Text(
-                        I18n.t("删除所选 {n} 个工程？其水印配置将一并删除，不可恢复。")
+                        I18n.t("删除所选 {n} 个工作？其水印配置将一并删除，不可恢复。")
                             .replace("{n}", "${pendingDelete.size}"),
                     )
                 },
@@ -262,12 +262,12 @@ fun ProjectGroupSelector(
             var name by remember(renameTarget) { mutableStateOf(renameTarget!!.name) }
             AlertDialog(
                 onDismissRequest = { showRename = false },
-                title = { Text(I18n.t("重命名工程")) },
+                title = { Text(I18n.t("重命名工作")) },
                 text = {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text(I18n.t("工程名")) },
+                        label = { Text(I18n.t("工作名")) },
                         singleLine = true,
                     )
                 },
@@ -278,7 +278,7 @@ fun ProjectGroupSelector(
                     }) { Text(I18n.t("确定")) }
                 },
                 dismissButton = {
-                    // 取消左边放红色「删除」（用户需求 2026-11-18）：重命名面板里顺手删掉这个工程，
+                    // 取消左边放红色「删除」（用户需求 2026-11-18）：重命名面板里顺手删掉这个工作，
                     // 删除不可恢复所以走二次确认（与批量删除同规格）
                     Row {
                         TextButton(onClick = { showRenameDeleteConfirm = true }) {
@@ -293,10 +293,10 @@ fun ProjectGroupSelector(
         if (showRenameDeleteConfirm && renameTarget != null) {
             AlertDialog(
                 onDismissRequest = { showRenameDeleteConfirm = false },
-                title = { Text(I18n.t("删除工程")) },
+                title = { Text(I18n.t("删除工作")) },
                 text = {
                     Text(
-                        I18n.t("删除工程「{name}」？其水印配置将一并删除，不可恢复。")
+                        I18n.t("删除工作「{name}」？其水印配置将一并删除，不可恢复。")
                             .replace("{name}", renameTarget!!.name),
                     )
                 },
@@ -304,7 +304,7 @@ fun ProjectGroupSelector(
                     TextButton(onClick = {
                         val deletedId = renameTarget!!.id
                         handler.deleteProjects(setOf(deletedId))
-                        // 被删的工程若也在勾选集里，勾选计数要同步清掉（否则底部栏会多算一个）
+                        // 被删的工作若也在勾选集里，勾选计数要同步清掉（否则底部栏会多算一个）
                         pendingDelete = pendingDelete - deletedId
                         if (pendingDelete.isEmpty()) selectionMode = false
                         showRenameDeleteConfirm = false
@@ -323,29 +323,29 @@ fun ProjectGroupSelector(
         }
 
         if (showCreate) {
-            val initialName = "工程" + (groups.projects.size + 1)
+            val initialName = "工作" + (groups.projects.size + 1)
             var name by remember { mutableStateOf(initialName) }
             AlertDialog(
                 onDismissRequest = { showCreate = false },
-                title = { Text(I18n.t("新建工程")) },
+                title = { Text(I18n.t("新建工作")) },
                 text = {
                     Column {
-                        Text(I18n.t("将复制当前工程的水印内容，可在切换后修改。"))
+                        Text(I18n.t("将复制当前工作的水印内容，可在切换后修改。"))
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = name,
                             onValueChange = { name = it },
-                            label = { Text(I18n.t("工程名")) },
+                            label = { Text(I18n.t("工作名")) },
                             singleLine = true,
                         )
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        // 用户改过预填名才算"输入了名称"（配合标题联动开关写入新工程标题）
+                        // 用户改过预填名才算"输入了名称"（配合标题联动开关写入新工作标题）
                         val edited = name.trim() != initialName
                         val id = handler.createProject(name, edited)
-                        handler.selectProject(id) // 创建后自动切换到新工程
+                        handler.selectProject(id) // 创建后自动切换到新工作
                         showCreate = false
                         onDismiss()
                     }) { Text(I18n.t("创建")) }
@@ -374,7 +374,7 @@ private fun ProjectGroupHeader(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                I18n.t("工程组"),
+                I18n.t("工作组"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,

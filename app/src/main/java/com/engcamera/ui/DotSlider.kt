@@ -32,6 +32,7 @@ internal fun DotSlider(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
     thumbColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.outlineVariant,
     colorTrack: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -57,7 +58,7 @@ internal fun DotSlider(
         },
         track = {
             Box(Modifier.fillMaxWidth().height(if (colorTrack != null) 8.dp else 5.dp).clip(CircleShape)
-                .background(if (enabled) colors.outlineVariant else colors.onSurface.copy(alpha = .12f))) {
+                .background(if (enabled) trackColor else colors.onSurface.copy(alpha = .12f))) {
                 if (colorTrack != null) colorTrack()
                 else Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(fill))
             }
@@ -75,6 +76,9 @@ internal fun ValueSliderRow(
     onValueChange: (Float) -> Unit,
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    inactiveTrackColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    labelColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stacked = maxWidth < 232.dp || LocalDensity.current.fontScale > 1.35f
@@ -83,17 +87,18 @@ internal fun ValueSliderRow(
                 value, onValueChange, range,
                 modifier.semantics { contentDescription = label; stateDescription = valueText },
                 enabled = enabled, onValueChangeFinished = onValueChangeFinished,
+                thumbColor = accentColor, trackColor = inactiveTrackColor,
             )
         }
         val readout = @Composable {
             Text(valueText, Modifier.widthIn(min = 54.dp), textAlign = TextAlign.End,
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary)
+                color = accentColor)
         }
         if (stacked) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = labelColor)
                     readout()
                 }
                 slider(Modifier.fillMaxWidth())
@@ -101,7 +106,7 @@ internal fun ValueSliderRow(
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.fillMaxWidth(.30f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface)
+                    color = labelColor)
                 slider(Modifier.weight(1f))
                 readout()
             }

@@ -10,7 +10,7 @@ class ProjectOrderTest {
     private val ids = listOf("a", "b", "c", "d", "e")
     private val groups = ProjectGroups(
         current = "c",
-        projects = ids.map { ProjectGroupEntry(it, "同名工程", WatermarkState(templateId = "style-$it")) },
+        projects = ids.map { ProjectGroupEntry(it, "同名工作", WatermarkState(templateId = "style-$it")) },
     )
 
     @Test fun movingAcrossGridRowsShiftsInterveningCardsInBothDirections() {
@@ -43,7 +43,7 @@ class ProjectOrderTest {
         }
         val deleted = groups.copy(projects = groups.projects.dropLast(1))
         assertSame(deleted, deleted.reorderedProjects(ids.reversed()))
-        val added = groups.copy(projects = groups.projects + ProjectGroupEntry("f", "新工程", WatermarkState()))
+        val added = groups.copy(projects = groups.projects + ProjectGroupEntry("f", "新工作", WatermarkState()))
         assertSame(added, added.reorderedProjects(ids.reversed()))
     }
 

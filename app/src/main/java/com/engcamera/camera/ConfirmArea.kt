@@ -91,7 +91,7 @@ import kotlin.math.sin
 
 /**
  * 拍照后确认区：圆角框贴合照片，支持手势标注（箭头/矩形/笔刷/文字）和
- * 右下角逐笔撤销。水印随工程组变化，拍摄时间和地点定格。层级（自下而上）：照片 → 水印 → 笔画 → 文字元素
+ * 右下角逐笔撤销。水印随工作组变化，拍摄时间和地点定格。层级（自下而上）：照片 → 水印 → 笔画 → 文字元素
  * → 手势层——标注盖在水印之上（与保存一致）。
  * v225：画框与标注栈抽为 [AnnotationFrame]，与「添加水印」模式共用。
  */
@@ -145,7 +145,7 @@ internal fun ConfirmArea(
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize(),
                 )
-                // 当前工程的水印浮层：置于笔画之下（标注盖水印，与保存层级一致）。
+                // 当前工作的水印浮层：置于笔画之下（标注盖水印，与保存层级一致）。
                 // 与烧录 drawOnCanvas(gravityAnchor=true) 完全同构（v210）：确认页照片
                 // 正立显示（图片系=重力系），锚点直接落位（gravityRollDeg=0）；水印块
                 // 旋转按快门时刻 frameRotation 补偿（横拍/倒置文字在成片里摆正，
@@ -393,7 +393,7 @@ internal fun AnnotationFrame(
                                                 val ch = event.changes.firstOrNull { it.id == first.id } ?: break
                                                 if (!ch.pressed || ch.isConsumed) break
                                                 // positionChange() 扩展在此 BOM 部分上下文解析失败，
-                                                // 用成员属性手算位移（工程坑记录）
+                                                // 用成员属性手算位移（工作坑记录）
                                                 moved += hypot(
                                                     ch.position.x - ch.previousPosition.x,
                                                     ch.position.y - ch.previousPosition.y,

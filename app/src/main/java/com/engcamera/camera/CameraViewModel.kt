@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.engcamera.EngCameraApp
+import com.engcamera.data.AmapWebConfig
 import com.engcamera.data.DynamicValues
 import com.engcamera.data.FieldType
 import com.engcamera.data.navigationStamp
@@ -953,10 +954,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     /** 点击对焦测光（预览区像素坐标），返回是否已下发 */
     fun focusAt(x: Float, y: Float): Boolean = engine?.focusMeter(x, y) ?: false
 
-    // ---------- 工程组（相机页快捷切换） ----------
+    // ---------- 工作组（相机页快捷切换） ----------
     override val projects: StateFlow<com.engcamera.data.ProjectGroups> = container.repository.projects
 
-    /** 当前工程组名称：嵌入成片文件名（engCamera_工程组_时间），方便按工程区分 */
+    /** 当前工作组名称：嵌入成片文件名（engCamera_工作组_时间），方便按工作区分 */
     private fun currentProjectName(): String? =
         container.repository.projects.value.let { g ->
             g.projects.firstOrNull { it.id == g.current }?.name
@@ -989,6 +990,28 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     /** 编辑水印面板：品牌图（logo）开关 */
     fun setWatermarkLogoEnabled(enabled: Boolean) {
         container.repository.update { it.copy(logoEnabled = enabled) }
+    }
+
+    /** 编辑水印面板：选择品牌图（logo），保存后自动开启并关闭记录点（与完整编辑器一致） */
+    fun setWatermarkLogo(uri: Uri) {
+        val old = container.repository.state.value.logoFile
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                com.engcamera.util.BrandLogo.save(context, uri)
+            } ?: return@launch
+            container.repository.update {
+                it.copy(
+                    logoFile = name,
+                    logoEnabled = true,
+                    style = it.style.copy(recDot = false),
+                )
+            }
+            if (old.isNotBlank() && old != name) {
+                withContext(Dispatchers.IO) {
+                    com.engcamera.util.BrandLogo.deleteOld(context, name)
+                }
+            }
+        }
     }
 
     /** 水印面板左「Ø」：关闭全部水印字段（无水印），可在编辑水印面板里逐项重新打开 */
@@ -1138,7 +1161,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     // ---------- 设置抽屉 ----------
     val saveOriginal: StateFlow<Boolean> = container.repository.saveOriginal
 
-    /** 新建工程标题联动：新建工程组输入的工程名自动写入该工程水印标题（默认开） */
+    /** 新建工作标题联动：新建工作组输入的工作名自动写入该工作水印标题（默认开） */
     val createTitleFromName: StateFlow<Boolean> = container.repository.createTitleFromName
 
     fun setCreateTitleFromName(value: Boolean) = container.repository.setCreateTitleFromName(value)
@@ -1323,6 +1346,17 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
 
     fun setOfficialWatermarkStyle(style: com.engcamera.data.OfficialWatermarkStyle) =
         container.repository.setOfficialWatermarkStyle(style)
+
+    /** 高德地址服务（v0.8.1）：Web 服务 API 逆地理配置与最近一次失败提示 */
+    val amapWebConfig: StateFlow<AmapWebConfig> = container.repository.amapWebConfig
+    val amapWebError: StateFlow<String> = locationSource.amapWebError
+
+    fun setAmapWebConfig(config: AmapWebConfig) {
+        container.repository.setAmapWebConfig(config)
+        // 清掉旧提示并让下一次定位回调立刻按新配置重查地址
+        locationSource.clearAmapWebError()
+        locationSource.invalidateAddressCache()
+    }
 
     fun setFollowGravity(enabled: Boolean) =
         container.repository.update { it.copy(followGravity = enabled) }
@@ -1750,7 +1784,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         }
     }
 
-    /** 拖动从当前显示的工程位置开始，只修改这张照片，下一张仍用工程原有位置。 */
+    /** 拖动从当前显示的工作位置开始，只修改这张照片，下一张仍用工作原有位置。 */
     fun onDragConfirmWatermark(dx: Float, dy: Float) {
         _ui.update { st ->
             val photo = st.confirmation ?: return@update st
@@ -1819,6 +1853,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         ) placeCoordinates.value else 0.0 to 0.0
     }
 
+    /** 高德 Web 服务配置有效时把 Key 交给 PlaceSearch，让选择地点面板也能用高德附近 POI */
+    private fun amapWebKey(): String {
+        val config = container.repository.amapWebConfig.value
+        return if (config.enabled) config.normalizedKey else ""
+    }
+
     suspend fun searchPlaces(
         query: String,
         localOnly: Boolean,
@@ -1829,10 +1869,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         context = getApplication<Application>(),
         localOnly = localOnly,
         onPartial = onPartial,
+        amapKey = amapWebKey(),
     )
 
     suspend fun nearbyPlaces(): List<PlaceSearch.Result> =
-        PlaceSearch.nearby(currentSearchCoords())
+        PlaceSearch.nearby(currentSearchCoords(), amapKey = amapWebKey())
 
     /** 选定地点：写入位置字段的已选地址（锁定到该地点），并记入地点历史。 */
     fun applyPickedLocation(result: PlaceSearch.Result) {
@@ -2228,7 +2269,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val confirmation = st.confirmation ?: return
         val photo = st.confirmBitmap ?: return
         val file = confirmTempFile ?: return
-        // 在退出确认页前锁定目标工程，后台绘制期间再次切组也不会改变成片或文件名。
+        // 在退出确认页前锁定目标工作，后台绘制期间再次切组也不会改变成片或文件名。
         val target = confirmation.resolve(projects.value)
         confirmTempFile = null
         _ui.update {
@@ -2489,7 +2530,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             val h = pristine.height
             // 右下格避让品牌与防伪行。用空画布量出高度，其他八格不必测量。
             val inset = if (stamp.position == 8) {
-                WatermarkRenderer.drawFrameMarks(Canvas(), w, h, state, AntiCounterfeit.PLACEHOLDER, null)
+                WatermarkRenderer.drawFrameMarks(Canvas(), w, h, state, AntiCounterfeit.previewCode(), null)
             } else 0f
             val patch = NavigationQrRenderer.fingerprintOverlay(
                 pristine, stamp.url, stamp.position, inset, stamp.style,

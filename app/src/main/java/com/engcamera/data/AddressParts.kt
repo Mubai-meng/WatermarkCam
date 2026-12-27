@@ -39,7 +39,7 @@ data class AddressParts(
         country, province, city, district, street, place, postcode,
     ).any { it.isNotBlank() }
 
-    /** 是否有有效坐标（0,0 视为无——几内亚湾海面不会有人拍工程照） */
+    /** 是否有有效坐标（0,0 视为无——几内亚湾海面不会有人拍工作照） */
     fun hasCoords(): Boolean = lat != 0.0 || lng != 0.0
 
     companion object {

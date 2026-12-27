@@ -54,12 +54,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -84,10 +82,6 @@ private val RailTextShadow = Shadow(Color(0xB3000000), Offset(0f, 1.5f), blurRad
 // 右侧竖排圆底（原版实测：普通档/广角 = 24dp 35% 黑圆底；选中 1x = 34dp 白圈 + 42% 黑圆底）
 private val RailChipBg = Color(0x59000000)
 private val RailChipSelectedBg = Color(0x69000000)
-
-/** 主界面字号不跟随系统字体缩放（对齐今日水印相机：系统超大字号下布局不变形）。 */
-@Composable
-private fun fixedSp(base: Float): TextUnit = (base / LocalDensity.current.fontScale).sp
 
 /** 顶部工具条：菜单、闪光灯、居中「照片验真」胶囊、右侧 VIP + 切换镜头。 */
 @Composable

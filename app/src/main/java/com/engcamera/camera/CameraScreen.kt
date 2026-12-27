@@ -84,12 +84,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import com.engcamera.ui.ValueSliderRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -183,7 +186,7 @@ import com.engcamera.watermark.LivePhotoFrame
 import com.engcamera.watermark.rememberPhotoFooter
 import com.engcamera.i18n.I18n
 
-/** 模式切换胶囊高度：与两侧「工程组 / 画质入口」按钮对齐（Icon 22dp + padding 8dp×2）。
+/** 模式切换胶囊高度：与两侧「工作组 / 画质入口」按钮对齐（Icon 22dp + padding 8dp×2）。
  *  用户反馈 2026-11-10：胶囊原本用 IconButton 默认 48dp，比两侧按钮高 10dp，顶到取景框 */
 private val CapsuleHeight = 38.dp
 
@@ -209,7 +212,7 @@ fun CameraScreen(
     val effective by vm.effectiveWatermark.collectAsState()
     // 原始水印状态（v226）：添加水印模式锁定纵向专用——不受量化重力角替换
     val rawWatermark by vm.watermark.collectAsState()
-    // 今日水印面板（Phase 2/3）：模板列表与工程组（团队水印）列表
+    // 今日水印面板（Phase 2/3）：模板列表与工作组（团队水印）列表
     val wmTemplates by vm.templates.collectAsState()
     val projectGroups by vm.projects.collectAsState()
     val dynamic by vm.dynamic.collectAsState()
@@ -1582,7 +1585,7 @@ fun CameraScreen(
                 onDispose { appContainer.volumeKeyHandler = null }
             }
 
-            // 工程组快捷切换选择器（与编辑器共用）
+            // 工作组快捷切换选择器（与编辑器共用）
             com.engcamera.projectgroup.ProjectGroupSelector(
                 visible = showProjectGroups,
                 dynamic = ui.confirmation?.dynamic ?: dynamic,
@@ -1636,6 +1639,7 @@ fun CameraScreen(
                     vm.addWatermarkCustomField(label, value, highlight, pinTop)
                 },
                 onToggleLogo = { vm.setWatermarkLogoEnabled(it) },
+                onPickLogo = { uri -> vm.setWatermarkLogo(uri) },
                 onOpenAdvanced = {
                     wmCloseAllSheets()
                     wmOpenFullEditor()
@@ -1995,6 +1999,7 @@ internal fun SettingsDrawer(
     onDragEnd: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val tc = todayColors()
     val saveOriginal by vm.saveOriginal.collectAsState()
     val createTitleFromName by vm.createTitleFromName.collectAsState()
     val shutterSound by vm.shutterSound.collectAsState()
@@ -2015,6 +2020,10 @@ internal fun SettingsDrawer(
     val refreshLocationOnShoot by vm.refreshLocationOnShoot.collectAsState()
     val officialWatermarkStyle by vm.officialWatermarkStyle.collectAsState()
     val showOfficialWatermarkDialog = remember { mutableStateOf(false) }
+    // 高德地址服务（v0.8.1）：Web 服务 API 逆地理配置与最近一次失败提示
+    val amapWebConfig by vm.amapWebConfig.collectAsState()
+    val amapWebError by vm.amapWebError.collectAsState()
+    val showAmapWebDialog = remember { mutableStateOf(false) }
     // 前后摄镜像（v0.6.52，用户需求 2026-12-03）：存储设置组内两个开关
     val frontMirror by vm.frontMirror.collectAsState()
     val backMirror by vm.backMirror.collectAsState()
@@ -2051,7 +2060,17 @@ internal fun SettingsDrawer(
     if (showLangPicker.value) {
         AlertDialog(
             onDismissRequest = { showLangPicker.value = false },
-            title = { Text("语言 / Language") },
+            containerColor = tc.sheetBg,
+            titleContentColor = tc.ink,
+            textContentColor = tc.ink,
+            title = {
+                Text(
+                    "语言 / Language",
+                    fontSize = fixedSp(18f),
+                    fontWeight = FontWeight.Bold,
+                    color = tc.ink,
+                )
+            },
             text = {
                 Column {
                     listOf(
@@ -2059,31 +2078,45 @@ internal fun SettingsDrawer(
                         com.engcamera.i18n.AppLanguageMode.ZH to "中文",
                         com.engcamera.i18n.AppLanguageMode.EN to "English",
                     ).forEach { (mode, label) ->
+                        val selected = languageMode == mode
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     vm.setLanguageMode(mode)
                                     showLangPicker.value = false
                                 }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
-                                selected = languageMode == mode,
+                                selected = selected,
                                 onClick = {
                                     vm.setLanguageMode(mode)
                                     showLangPicker.value = false
                                 },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = tc.sheetBlue,
+                                    unselectedColor = tc.faint,
+                                ),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(label)
+                            Text(
+                                label,
+                                fontSize = fixedSp(15f),
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                color = if (selected) tc.ink else tc.subInk,
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLangPicker.value = false }) { Text(I18n.t("确定")) }
+                TextButton(
+                    onClick = { showLangPicker.value = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = tc.blue),
+                ) { Text(I18n.t("确定"), fontSize = fixedSp(14f)) }
             },
         )
     }
@@ -2091,22 +2124,40 @@ internal fun SettingsDrawer(
     if (showSavePathDialog.value) {
         AlertDialog(
             onDismissRequest = { showSavePathDialog.value = false },
-            title = { Text(I18n.t("文件保存路径")) },
+            containerColor = tc.sheetBg,
+            titleContentColor = tc.ink,
+            textContentColor = tc.subInk,
+            title = {
+                Text(
+                    I18n.t("文件保存路径"),
+                    fontSize = fixedSp(18f),
+                    fontWeight = FontWeight.Bold,
+                    color = tc.ink,
+                )
+            },
             text = {
                 Text(
                     I18n.t("当前：") + (saveTree?.second ?: I18n.t("DCIM/Camera（默认）")) +
                         I18n.t("\n\n选择文件夹后，照片和录像将保存到所选目录（系统将请求您授权访问该文件夹）。"),
+                    fontSize = fixedSp(14f),
+                    color = tc.subInk,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { saveTreeLauncher.launch(null) }) { Text(I18n.t("选择文件夹")) }
+                TextButton(
+                    onClick = { saveTreeLauncher.launch(null) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = tc.blue),
+                ) { Text(I18n.t("选择文件夹"), fontSize = fixedSp(14f)) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    vm.setSaveTree(null, null)
-                    showSavePathDialog.value = false
-                    android.widget.Toast.makeText(context, I18n.t("已恢复默认 DCIM/Camera"), android.widget.Toast.LENGTH_SHORT).show()
-                }) { Text(I18n.t("恢复默认")) }
+                TextButton(
+                    onClick = {
+                        vm.setSaveTree(null, null)
+                        showSavePathDialog.value = false
+                        android.widget.Toast.makeText(context, I18n.t("已恢复默认 DCIM/Camera"), android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = tc.blue),
+                ) { Text(I18n.t("恢复默认"), fontSize = fixedSp(14f)) }
             },
         )
     }
@@ -2135,6 +2186,16 @@ internal fun SettingsDrawer(
         )
     }
 
+    // 高德地址服务设置弹窗（v0.8.1）：抽屉里点「高德地址服务」打开
+    if (showAmapWebDialog.value) {
+        AmapWebSettingsDialog(
+            config = amapWebConfig,
+            lastError = amapWebError,
+            onSave = { vm.setAmapWebConfig(it) },
+            onDismiss = { showAmapWebDialog.value = false },
+        )
+    }
+
     // 画质单选列表（用户需求 2026-11-09）：当前项高亮 + 右侧圆形勾选，点选立即生效并关闭
     val qualityDialogIndex = qualityDialog
     if (qualityDialogIndex != null) {
@@ -2145,13 +2206,24 @@ internal fun SettingsDrawer(
             qualityUi.photoQualities.map { it.label to it.spec }
         }
         val selectedIdx = if (isVideo) qualityUi.videoQualityIndex else qualityUi.photoQualityIndex
+        val tcQuality = todayColors()
         AlertDialog(
             onDismissRequest = { qualityDialog = null },
-            title = { Text(if (isVideo) I18n.t("视频画质") else I18n.t("照片画质")) },
+            containerColor = tcQuality.sheetBg,
+            titleContentColor = tcQuality.ink,
+            textContentColor = tcQuality.ink,
+            title = {
+                Text(
+                    if (isVideo) I18n.t("视频画质") else I18n.t("照片画质"),
+                    fontSize = fixedSp(18f),
+                    fontWeight = FontWeight.Bold,
+                    color = tcQuality.ink,
+                )
+            },
             text = {
                 Column {
                     if (options.isEmpty()) {
-                        Text(I18n.t("相机未就绪"))
+                        Text(I18n.t("相机未就绪"), fontSize = fixedSp(14f), color = tcQuality.subInk)
                     }
                     options.forEachIndexed { idx, (label, spec) ->
                         val selected = idx == selectedIdx
@@ -2169,14 +2241,14 @@ internal fun SettingsDrawer(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     label,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    fontSize = fixedSp(15f),
+                                    color = if (selected) tcQuality.sheetBlue else tcQuality.ink,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 )
                                 Text(
                                     spec,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = fixedSp(12.5f),
+                                    color = tcQuality.subInk,
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
@@ -2184,14 +2256,14 @@ internal fun SettingsDrawer(
                                 Icon(
                                     Icons.Default.CheckCircle,
                                     contentDescription = I18n.t("已选中"),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = tcQuality.sheetBlue,
                                     modifier = Modifier.size(22.dp),
                                 )
                             } else {
                                 Box(
                                     Modifier
                                         .size(22.dp)
-                                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                        .border(1.5.dp, tcQuality.border, CircleShape),
                                 )
                             }
                         }
@@ -2199,7 +2271,10 @@ internal fun SettingsDrawer(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { qualityDialog = null }) { Text(I18n.t("取消")) }
+                TextButton(
+                    onClick = { qualityDialog = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = tcQuality.blue),
+                ) { Text(I18n.t("取消"), fontSize = fixedSp(14f)) }
             },
         )
     }
@@ -2278,7 +2353,7 @@ internal fun SettingsDrawer(
                     .fillMaxSize()
                     .pointerInput(Unit) { detectTapGestures { onDismiss() } }
                     .graphicsLayer { alpha = (1f - dragFraction()).coerceIn(0f, 1f) }
-                    .background(ChromeScrim),
+                    .background(Color(0x99000000)),
             )
         }
         // 抽屉本体（v0.6.55）：不再用 AnimatedVisibility 的固定时长滑入，改为
@@ -2294,27 +2369,36 @@ internal fun SettingsDrawer(
                     .fillMaxHeight()
                     .fillMaxWidth(0.8f)
                     .graphicsLayer { translationX = size.width * dragFraction() }
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(tc.sheetBg)
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             ) {
+                // 标题栏：与底部面板统一（52dp 高、20sp 粗体墨色 + 1dp 分隔线）
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        I18n.t("设置"),
+                        fontSize = fixedSp(20f),
+                        fontWeight = FontWeight.Bold,
+                        color = tc.ink,
+                    )
+                }
+                HorizontalDivider(color = tc.divider)
                 Column(
                     Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                Text(
-                    I18n.t("设置"),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(12.dp))
 
                 // ---------- 常用功能卡片（v0.6.48，用户需求 2026-11-27） ----------
                 // 每行四个等宽位置，第二行第一个是画面比例。
-                // 卡片底色表达激活态：启用=深一档容器色，未启用=贴近背景的浅色（暗色模式反之）。
+                // 卡片样式与主界面胶囊一致：启用=亮蓝实底白字，未启用=浅灰底墨字。
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2378,7 +2462,9 @@ internal fun SettingsDrawer(
                     )
                     repeat(2) { Spacer(Modifier.weight(1f)) }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
+                SettingsDivider()
+                Spacer(Modifier.height(4.dp))
 
                 // 手风琴分组（v0.6.18 用户需求 2026-11-09）：同级仅一个展开、走文档流
                 // （后续分组随之下移），默认全部收起
@@ -2394,12 +2480,14 @@ internal fun SettingsDrawer(
                     checked = photoStabilization,
                     onChange = { vm.setPhotoStabilization(it) },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("拍照后确认"),
                     desc = I18n.t("拍完先预览，可标注后再决定是否保存"),
                     checked = photoConfirm,
                     onChange = { vm.setPhotoConfirm(it) },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("保存无水印照片"),
                     desc = I18n.t("拍照存2张，1张有水印，1张无水印"),
@@ -2413,15 +2501,17 @@ internal fun SettingsDrawer(
                     officialWatermarkStyle.takeIf { it != OfficialWatermarkStyle.TODAY }
                         ?: OfficialWatermarkStyle.OFF_PERSONAL
                 }
+                SettingsDivider()
                 SettingsValueRow(
                     title = I18n.t("右下角官方水印"),
                     value = when (displayOfficialStyle) {
-                        OfficialWatermarkStyle.TODAY -> I18n.t("工程水印 · 相机真实可验")
+                        OfficialWatermarkStyle.TODAY -> I18n.t("今日水印 · 相机真实可验")
                         OfficialWatermarkStyle.OFF_PERSONAL -> I18n.t("不显示（个人拍照）")
                         OfficialWatermarkStyle.OFF_TEAM -> I18n.t("不显示（团队拍照）")
                     },
                     onClick = { showOfficialWatermarkDialog.value = true },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("声控拍照"),
                     desc = I18n.t("开启后说「拍照」或「茄子」自动拍摄"),
@@ -2431,33 +2521,44 @@ internal fun SettingsDrawer(
                         else vm.setVoiceShutter(on)
                     },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("长按拍视频"),
                     desc = I18n.t("拍照模式下长按快门快速录像"),
                     checked = longPressVideo,
                     onChange = { vm.setLongPressVideo(it) },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("电子屏拍摄优化"),
                     desc = I18n.t("拍摄电脑/电视屏幕时减少闪烁与摩尔纹"),
                     checked = screenOptimize,
                     onChange = { vm.setScreenOptimize(it) },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("音量键拍照"),
                     desc = I18n.t("按音量键即可拍照"),
                     checked = volumeShutter,
                     onChange = { vm.setVolumeShutter(it) },
                 )
+                SettingsDivider()
                 SettingsSwitchRow(
                     title = I18n.t("拍摄时刷新定位"),
                     desc = I18n.t("按快门时再取一次当前位置，定位更及时"),
                     checked = refreshLocationOnShoot,
                     onChange = { vm.setRefreshLocationOnShoot(it) },
                 )
+                SettingsDivider()
+                SettingsValueRow(
+                    title = I18n.t("高德地址服务"),
+                    value = amapWebSummary(amapWebConfig),
+                    onClick = { showAmapWebDialog.value = true },
+                )
 
                 // ---------- 界面&语言EN（v0.6.48，用户需求 2026-11-27：外观 / 界面语言 /
                 // 快门声音 三项收进本组，位置在水印设置上方——所有折叠项都排在单项下面） ----------
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("界面&语言EN"), expandedGroup == SettingsGroup.UI_LANGUAGE) {
                     toggle(SettingsGroup.UI_LANGUAGE)
                 }
@@ -2465,13 +2566,14 @@ internal fun SettingsDrawer(
                     // 外观：跟随系统 / 日间 / 夜间（0.6.0 新增，DataStore 持久化）
                     Text(
                         I18n.t("外观"),
+                        fontSize = fixedSp(16f),
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = tc.ink,
                     )
                     Text(
                         I18n.t("日间/夜间模式，或跟随系统"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = fixedSp(12.5f),
+                        color = tc.subInk,
                     )
                     Spacer(Modifier.height(8.dp))
                     ThemeModeSelector(
@@ -2481,32 +2583,15 @@ internal fun SettingsDrawer(
                     Spacer(Modifier.height(12.dp))
 
                     // 界面语言（v191：跟随系统/中文/English，用户拍板全量中英）
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { showLangPicker.value = true }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "语言 / Language",
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                when (languageMode) {
-                                    com.engcamera.i18n.AppLanguageMode.SYSTEM -> I18n.t("跟随系统语言")
-                                    com.engcamera.i18n.AppLanguageMode.ZH -> "中文"
-                                    com.engcamera.i18n.AppLanguageMode.EN -> "English"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
+                    SettingsValueRow(
+                        title = "语言 / Language",
+                        value = when (languageMode) {
+                            com.engcamera.i18n.AppLanguageMode.SYSTEM -> I18n.t("跟随系统语言")
+                            com.engcamera.i18n.AppLanguageMode.ZH -> "中文"
+                            com.engcamera.i18n.AppLanguageMode.EN -> "English"
+                        },
+                        onClick = { showLangPicker.value = true },
+                    )
                     SettingsSwitchRow(
                         title = I18n.t("快门声音"),
                         desc = I18n.t("拍照时播放快门音（部分地区法规强制）"),
@@ -2516,6 +2601,7 @@ internal fun SettingsDrawer(
                 }
 
                 // ---------- 水印设置（用户需求 2026-11-09：水印跟随重力 + 取景器截帧背景收进本组） ----------
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("水印设置"), expandedGroup == SettingsGroup.WATERMARK) {
                     toggle(SettingsGroup.WATERMARK)
                 }
@@ -2532,6 +2618,7 @@ internal fun SettingsDrawer(
                             valueText = "${watermark.rotationDeg.roundToInt()}°",
                             value = watermark.rotationDeg, range = -180f..180f,
                             enabled = !watermark.followGravity, onValueChange = { vm.setRotationDeg(it) },
+                            accentColor = tc.sheetBlue, inactiveTrackColor = tc.sliderActive, labelColor = tc.ink,
                         )
                     }
                     // 取景器截帧背景（用户拍板 2026-10-16，默认开）
@@ -2544,6 +2631,7 @@ internal fun SettingsDrawer(
                 }
 
                 // ---------- 缩放倍率（用户需求 2026-11-09） ----------
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("缩放倍率"), expandedGroup == SettingsGroup.ZOOM) {
                     toggle(SettingsGroup.ZOOM)
                 }
@@ -2551,8 +2639,9 @@ internal fun SettingsDrawer(
                     DefaultZoomSlider(defaultZoom) { vm.setDefaultZoom(it) }
                     Text(
                         I18n.t("相机启动时自动缩放到该倍率"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = fixedSp(12.5f),
+                        color = tc.subInk,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Spacer(Modifier.height(12.dp))
                     SettingsSwitchRow(
@@ -2564,6 +2653,7 @@ internal fun SettingsDrawer(
                 }
 
                 // ---------- 画质设置（用户需求 2026-11-09：从首页画质选择器迁移） ----------
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("画质设置"), expandedGroup == SettingsGroup.QUALITY) {
                     toggle(SettingsGroup.QUALITY)
                 }
@@ -2589,6 +2679,7 @@ internal fun SettingsDrawer(
                 // 单独成组放在存储设置上面） ----------
                 // 前摄关（默认）= 与手机系统相机的自拍一致（取景器镜像、成片也镜像）；
                 // 开 = 左右取反。后摄关 = 不镜像；开 = 取景器与成片一起翻。
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("镜头镜像"), expandedGroup == SettingsGroup.MIRROR) {
                     toggle(SettingsGroup.MIRROR)
                 }
@@ -2607,6 +2698,7 @@ internal fun SettingsDrawer(
                     )
                 }
 
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("插件管理"), expandedGroup == SettingsGroup.PLUGINS) {
                     toggle(SettingsGroup.PLUGINS)
                 }
@@ -2615,14 +2707,15 @@ internal fun SettingsDrawer(
                 }
 
                 // ---------- 存储设置（用户需求 2026-11-09，置底） ----------
+                SettingsDivider()
                 SettingsGroupHeader(I18n.t("存储设置"), expandedGroup == SettingsGroup.STORAGE) {
                     toggle(SettingsGroup.STORAGE)
                 }
                 SettingsGroupBody(expandedGroup == SettingsGroup.STORAGE) {
-                    // 新建工程标题联动（用户拍板 2026-10-13，默认开）
+                    // 新建工作标题联动（用户拍板 2026-10-13，默认开）
                     SettingsSwitchRow(
-                        title = I18n.t("工程名作水印标题"),
-                        desc = I18n.t("新建工程时，工程名自动填入水印标题"),
+                        title = I18n.t("工作名作水印标题"),
+                        desc = I18n.t("新建工作时，工作名自动填入水印标题"),
                         checked = createTitleFromName,
                         onChange = { vm.setCreateTitleFromName(it) },
                     )
@@ -2637,7 +2730,7 @@ internal fun SettingsDrawer(
 
                 // 署名固定置底（不随设置内容滚动；发布日期随版本更新）；
                 // 有新版本时此处改为更新提示（带红点，点击打开 Release 页，用户需求 2026-10-22）
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = tc.divider)
                 val update = updateInfo
                 if (update != null) {
                     Row(
@@ -2657,13 +2750,13 @@ internal fun SettingsDrawer(
                             Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(ChromeDanger),
+                                .background(tc.red),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             I18n.t("发现新版本 {v}，点击查看更新").replace("{v}", update.version),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = fixedSp(12f),
+                            color = tc.blue,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -2674,8 +2767,8 @@ internal fun SettingsDrawer(
                     }.getOrDefault(0L)
                     Text(
                         "Rnzhy 2026.12.03 $versionCode engCamera MIT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = fixedSp(11.5f),
+                        color = tc.subInk,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2692,7 +2785,7 @@ internal fun SettingsDrawer(
                                     )
                                 }
                             }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 12.dp),
                     )
                 }
             }
@@ -2706,21 +2799,36 @@ internal fun SettingsDrawer(
  *  v0.6.54 追加 MIRROR（前/后摄镜像从存储设置提出，单独成组排在存储设置前）。 */
 private enum class SettingsGroup { UI_LANGUAGE, WATERMARK, ZOOM, QUALITY, MIRROR, PLUGINS, STORAGE }
 
+/** 设置项分隔线：与底部面板列表统一（1dp、tc.divider、左侧留出文字起始缩进） */
+@Composable
+internal fun SettingsDivider() {
+    val tc = todayColors()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .height(1.dp)
+            .background(tc.divider),
+    )
+}
+
 /** 分组标题：整行可点，右侧展开/收起状态图标（箭头随状态翻转） */
 @Composable
 private fun SettingsGroupHeader(title: String, expanded: Boolean, onToggle: () -> Unit) {
+    val tc = todayColors()
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onToggle)
-            .padding(vertical = 12.dp, horizontal = 4.dp),
+            .padding(vertical = 12.dp, horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             title,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = fixedSp(16f),
+            fontWeight = FontWeight.Bold,
+            color = tc.ink,
             modifier = Modifier.weight(1f),
         )
         Icon(
@@ -2730,8 +2838,8 @@ private fun SettingsGroupHeader(title: String, expanded: Boolean, onToggle: () -
             } else {
                 I18n.t("展开 {t}").replace("{t}", title)
             },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp).disclosureArrow(expanded),
+            tint = tc.iconMuted,
+            modifier = Modifier.size(20.dp).disclosureArrow(expanded),
         )
     }
 }
@@ -2744,15 +2852,15 @@ private fun SettingsGroupBody(expanded: Boolean, content: @Composable () -> Unit
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, bottom = 6.dp),
+                .padding(start = 8.dp, bottom = 6.dp),
         ) { content() }
     }
 }
 
 /**
  * 常用功能卡片（v0.6.48，用户需求 2026-11-27）：图标或当前值 + 文字。
- * 激活态靠底色深浅表达（不是描边）：启用=主色实底（亮色模式变深、暗色模式变浅，
- * 正好是用户说的「暗色模式反之」），未启用=贴近背景的容器色。
+ * 视觉对齐主界面胶囊卡片：未启用=tc.chipBg + tc.ink，启用=tc.blueSolid + 白字；
+ * 字体用 fixedSp 不随系统字号放大，避免窄抽屉里四字标签被截断。
  */
 @Composable
 internal fun SettingsFeatureCard(
@@ -2764,28 +2872,16 @@ internal fun SettingsFeatureCard(
     enabled: Boolean = true,
     value: String? = null,
 ) {
-    val dark = LocalAppDarkTheme.current
-    // 未启用：几乎与背景同色（亮色用 high、暗色用 lowest），只有很淡的存在感
-    val inactiveBg = if (dark) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val bg = if (active) MaterialTheme.colorScheme.primary else inactiveBg
-    val fg = if (active) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val tc = todayColors()
+    val bg = if (active) tc.blueSolid else tc.chipBg
+    val fg = if (active) Color.White else tc.ink
     Column(
         modifier
             .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            // v0.6.55（用户需求 2026-12-04「高度压窄一些」）：纵向内边距 12→8dp，
-            // 图标 22→20dp、图标与文字间距 6→4dp，整排矮约 10dp
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (value != null) {
@@ -2793,7 +2889,7 @@ internal fun SettingsFeatureCard(
                 Text(
                     value,
                     color = fg,
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = fixedSp(12.5f),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier.border(1.dp, fg, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
@@ -2805,73 +2901,81 @@ internal fun SettingsFeatureCard(
         Spacer(Modifier.height(4.dp))
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            fontSize = fixedSp(12f),
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = fg,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
-/** 分组内的开关行（标题+说明+右侧 Switch） */
+/** 设置项开关行（标题+说明+右侧 Switch）：样式对齐今日底部面板列表 */
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSwitchRow(
     title: String,
     desc: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
+    val tc = todayColors()
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(start = 16.dp, end = 12.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 title,
+                fontSize = fixedSp(16f),
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = tc.ink,
             )
             Text(
                 desc,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = fixedSp(12.5f),
+                lineHeight = fixedSp(18f),
+                color = tc.subInk,
             )
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, colors = todaySwitchColors())
     }
 }
 
-/** 分组内的「标题 + 当前值」行（点击进入二级界面，如语言、保存路径） */
+/** 设置项「标题 + 当前值」行（点击进入二级界面，如语言、保存路径） */
 @Composable
-private fun SettingsValueRow(title: String, value: String, onClick: () -> Unit) {    Row(
+internal fun SettingsValueRow(title: String, value: String, onClick: () -> Unit) {
+    val tc = todayColors()
+    Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(start = 16.dp, end = 12.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 title,
+                fontSize = fixedSp(16f),
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = tc.ink,
             )
             Text(
                 value,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = fixedSp(12.5f),
+                color = tc.subInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Icon(
             Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tc.faint,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -2917,9 +3021,20 @@ private fun DelayShutterDialog(
         runCatching { focus.requestFocus() }
     }
 
+    val tc = todayColors()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(I18n.t("延时拍照")) },
+        containerColor = tc.sheetBg,
+        titleContentColor = tc.ink,
+        textContentColor = tc.ink,
+        title = {
+            Text(
+                I18n.t("延时拍照"),
+                fontSize = fixedSp(18f),
+                fontWeight = FontWeight.Bold,
+                color = tc.ink,
+            )
+        },
         text = {
             Column {
                 Row(
@@ -2928,8 +3043,9 @@ private fun DelayShutterDialog(
                 ) {
                     Text(
                         I18n.t("启用延时拍照"),
+                        fontSize = fixedSp(15f),
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = tc.ink,
                         modifier = Modifier.weight(1f),
                     )
                     Switch(
@@ -2938,6 +3054,7 @@ private fun DelayShutterDialog(
                             // 开：从 0 起步时给 5 秒默认值；关：清零
                             setText(if (on) "5" else "0")
                         },
+                        colors = todaySwitchColors(),
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -2954,9 +3071,19 @@ private fun DelayShutterDialog(
                             ),
                         )
                     },
-                    label = { Text(I18n.t("延时时间（秒）")) },
+                    label = { Text(I18n.t("延时时间（秒）"), fontSize = fixedSp(13f)) },
                     singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = fixedSp(15f), color = tc.ink),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = tc.ink,
+                        unfocusedTextColor = tc.ink,
+                        focusedBorderColor = tc.sheetBlue,
+                        unfocusedBorderColor = tc.border,
+                        focusedLabelColor = tc.sheetBlue,
+                        unfocusedLabelColor = tc.subInk,
+                        cursorColor = tc.sheetBlue,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus),
@@ -2974,25 +3101,16 @@ private fun DelayShutterDialog(
                                 .weight(1f)
                                 .height(34.dp)
                                 .clip(RoundedCornerShape(17.dp))
-                                .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                )
+                                .background(if (selected) tc.blueSolid else tc.chipBg)
                                 .clickable { setText("$preset") },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 I18n.t("{n}秒").replace("{n}", "$preset"),
-                                style = MaterialTheme.typography.labelLarge,
+                                fontSize = fixedSp(13f),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                color = if (selected) Color.White else tc.ink,
                             )
                         }
                     }
@@ -3000,12 +3118,18 @@ private fun DelayShutterDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onConfirm((text.toIntOrNull() ?: 0).coerceIn(0, 999))
-            }) { Text(I18n.t("确定")) }
+            TextButton(
+                onClick = {
+                    onConfirm((text.toIntOrNull() ?: 0).coerceIn(0, 999))
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = tc.blue),
+            ) { Text(I18n.t("确定"), fontSize = fixedSp(14f)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(I18n.t("取消")) }
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = tc.blue),
+            ) { Text(I18n.t("取消"), fontSize = fixedSp(14f)) }
         },
     )
 }
@@ -3359,7 +3483,7 @@ private fun PreviewArea(
             AlertDialog(
                 onDismissRequest = { pendingDeleteImage = null },
                 title = { Text(I18n.t("删除这张图片？")) },
-                text = { Text(I18n.t("将把这张图片水印从当前工程里移除，删除后需要重新从相册选择。")) },
+                text = { Text(I18n.t("将把这张图片水印从当前工作里移除，删除后需要重新从相册选择。")) },
                 confirmButton = {
                     TextButton(onClick = {
                         vm.removeImageField(victim.id)
@@ -4119,7 +4243,7 @@ private fun QualityGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** 竖屏底部控制条：上行 = 工程组+模式切换+画质选择；下行 = 缩略图+快门+前后摄 */
+/** 竖屏底部控制条：上行 = 工作组+模式切换+画质选择；下行 = 缩略图+快门+前后摄 */
 @Composable
 private fun BottomBar(
     rot: Int,
@@ -4157,7 +4281,7 @@ private fun BottomBar(
         // 标注态（添加水印模式已选图）：底栏与拍照确认同一套——工具/颜色/X/蓝色下载
         val annotatingPhoto = ui.annotating && ui.annotateQueue.isNotEmpty()
 
-        // ===== 上行：工程组 | 模式切换胶囊（恒居中）| 画质选择（靠右，位于前后摄切换按钮上方） =====
+        // ===== 上行：工作组 | 模式切换胶囊（恒居中）| 画质选择（靠右，位于前后摄切换按钮上方） =====
         Box(
             Modifier
                 .fillMaxWidth()
@@ -4166,7 +4290,7 @@ private fun BottomBar(
                 // 后行高变矮，原本由"胶囊比两侧高"撑出的空白消失了，这里显式补回
                 .padding(top = 5.dp),
         ) {
-            // 工程组快捷入口（左）：保留经典三横线带三角图案（祖宗之法），容器风格与模式切换统一
+            // 工作组快捷入口（左）：保留经典三横线带三角图案（祖宗之法），容器风格与模式切换统一
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
@@ -4949,11 +5073,12 @@ private fun ThemeModeSelector(
         ThemeMode.LIGHT to I18n.t("日间"),
         ThemeMode.DARK to I18n.t("夜间"),
     )
+    val tc = todayColors()
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .clip(RoundedCornerShape(10.dp))
+            .background(tc.chipBg)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -4961,20 +5086,16 @@ private fun ThemeModeSelector(
             val active = mode == selected
             Text(
                 label,
-                fontSize = 13.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                color = if (active) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                fontSize = fixedSp(13f),
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                color = if (active) Color.White else tc.subInk,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (active) tc.blueSolid else Color.Transparent)
                     .clickable { onSelect(mode) }
-                    .padding(vertical = 9.dp),
+                    .padding(vertical = 8.dp),
             )
         }
     }
@@ -4994,8 +5115,10 @@ internal fun mirrorBitmap(src: android.graphics.Bitmap): android.graphics.Bitmap
 
 @Composable
 internal fun DefaultZoomSlider(value: Float, onChange: (Float) -> Unit) {
+    val tc = todayColors()
     ValueSliderRow(
         label = I18n.t("默认倍率"), valueText = String.format(Locale.US, "%.1f×", value),
         value = value, range = 0.5f..8f, onValueChange = { onChange((it * 10f).roundToInt() / 10f) },
+        accentColor = tc.sheetBlue, inactiveTrackColor = tc.sliderActive, labelColor = tc.ink,
     )
 }

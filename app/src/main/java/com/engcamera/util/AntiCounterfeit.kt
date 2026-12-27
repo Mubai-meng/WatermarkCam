@@ -38,6 +38,14 @@ object AntiCounterfeit {
     /** 预览占位码（真实成片用画面内容算出来的码；正好 14 位） */
     const val PLACEHOLDER = SALT
 
+    /** 预览用随机码：每次启动随机生成一次，避免预览出现固定码；真实成片仍用 [compute] 按画面内容逐张计算 */
+    private val RANDOM_PREVIEW_CODE: String = buildString(LENGTH) {
+        val rnd = java.security.SecureRandom()
+        repeat(LENGTH) { append(ALPHABET[rnd.nextInt(ALPHABET.length)]) }
+    }
+
+    fun previewCode(): String = RANDOM_PREVIEW_CODE
+
     /** 码长 */
     const val LENGTH = 14
 
@@ -189,12 +197,12 @@ object AntiCounterfeit {
     /** 条内文字：`I18n.t("防伪") + " " + code`（预览与烧录共用，保证文字完全一致） */
     fun stripText(code: String): String = I18n.t("防伪") + " " + code
 
-    /** 字号 = 画面宽 1.9%（预览/烧录共用，避免两套字号基准） */
-    fun stripTextSize(canvasW: Float): Float = canvasW * 0.019f
+    /** 字号 = 画面宽 1.32%（预览/烧录共用，对齐参考图防伪行墨高 23px @1920W） */
+    fun stripTextSize(canvasW: Float): Float = canvasW * 0.0132f
 
     /** 右留白 / 底留白（相对画面宽、高），预览与烧录共用 */
     fun stripRightInset(canvasW: Float): Float = canvasW * 0.012f
-    fun stripBottomInset(canvasH: Float): Float = canvasH * 0.010f
+    fun stripBottomInset(canvasH: Float): Float = canvasH * 0.0075f
 
     /** 创建条文字画笔（白字 + 轻阴影，与参考图 imgcache/马克-打卡.jpg 一致） */
     fun stripPaint(canvasW: Float): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

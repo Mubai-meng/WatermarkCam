@@ -2,7 +2,7 @@ package com.engcamera.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// 品牌色：工程蓝（应用图标、水印标题条、主题主色同源）
+// 品牌色：工作蓝（应用图标、水印标题条、主题主色同源）
 val EngBlue = Color(0xFF1D4E89)
 val EngBlueLight = Color(0xFF5B8BC0)
 
@@ -79,7 +79,7 @@ val DarkOnErrorContainer = Color(0xFFFFDAD6)
 val ChromeScrim = Color(0x88000000)      // 抽屉/面板遮罩
 val ChromeBadge = Color(0x66000000)      // 角标/胶囊底（录像计时、画质、镜头未选中）
 val ChromeSoft = Color(0x33000000)       // 模式切换胶囊容器底
-val ChromeNeutral = Color(0x66808080)    // 中性浮层底（工程组快捷按钮）
+val ChromeNeutral = Color(0x66808080)    // 中性浮层底（工作组快捷按钮）
 val ChromeDim = Color(0x99FFFFFF)        // 未激活图标
 val ChromeHint = Color(0xB3FFFFFF)       // 提示文字/占位图标
 val ChromeIcon = Color(0xCCFFFFFF)       // 浮层图标
