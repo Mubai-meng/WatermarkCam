@@ -204,11 +204,19 @@ object AntiCounterfeit {
     fun stripRightInset(canvasW: Float): Float = canvasW * 0.012f
     fun stripBottomInset(canvasH: Float): Float = canvasH * 0.0075f
 
-    /** 创建条文字画笔（白字 + 轻阴影，与参考图 imgcache/马克-打卡.jpg 一致） */
+    /**
+     * 创建条文字画笔（白字 + 轻阴影，与参考图 imgcache/马克-打卡.jpg 一致）。
+     * v0.9.4 真机像素对齐：无描边的系统默认粗体墨量与标准几乎相等（th140 2111 vs 2103），
+     * v0.9.3 的 0.35px 描边反而让编码墨量多 10%、底边多 1px，故描边降到 0.15px 微补，
+     * 横缩 0.98 保持编码段宽约 226px；fakeBold 一次加粗约 1px、墨量暴涨 17%，不使用。
+     */
     fun stripPaint(canvasW: Float): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         textSize = stripTextSize(canvasW)
         typeface = Typeface.DEFAULT_BOLD
+        textScaleX = 0.98f
+        style = Paint.Style.FILL_AND_STROKE
+        strokeWidth = 0.15f
         setShadowLayer(canvasW * 0.004f, canvasW * 0.001f, canvasW * 0.001f, 0x99000000.toInt())
     }
 

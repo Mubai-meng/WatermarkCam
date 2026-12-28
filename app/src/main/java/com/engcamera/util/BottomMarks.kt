@@ -1,8 +1,10 @@
 package com.engcamera.util
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -52,21 +54,24 @@ object BottomMarks {
      * 参考图 L1 字距约 19.5px/57px ≈ 0.34em，反解字号约 59.6px（墨高 57px）。
      * 用较大字距 + 较小字号，才能同时贴合参考图的行宽（284px）与墨高（57px）。
      */
-    private const val L1_SPACING = 0.26f
+    private const val L1_SPACING = 0.22f
 
-    /** 圆角块高度 / L2 字号（参考图 54 / 45.3 ≈ 1.19；块与「相机」同字号，视觉才齐） */
-    private const val PILL_H_PER_TEXT = 1.20f
+    /** 真机品牌角标字形横向略宽扁（2026-12-27 像素对比实测） */
+    private const val BADGE_SCALE_X = 1.05f
 
-    /** 块内左右内边距 / 块高（参考图 9/54 ≈ 0.167） */
-    private const val PILL_PAD_PER_H = 0.167f
+    /** 圆角块高度 / L2 字号（2026-12-27 真机成片实测：块高 ≈ 55px @1920W） */
+    private const val PILL_H_PER_TEXT = 1.28f
+
+    /** 块内左右内边距 / 块高（真机成片实测块宽 ≈ 188px @1920W） */
+    private const val PILL_PAD_PER_H = 0.20f
 
     /** 块内文字字号 / L2 字号（参考图块内字与「相机」同字号，略小一点点） */
     private const val PILL_TEXT_PER_L2 = 0.98f
 
-    /** L1 墨底 → L2 墨顶 22/1920 */
-    private const val L1_L2_GAP_RATIO = 0.0132f
-    /** 角标块底 → 防伪行墨顶（参考图 17.8/1920） */
-    private const val BADGE_CODE_GAP_RATIO = 0.0093f
+    /** L1 墨底 → L2 墨顶（真机成片实测 22/1920，含 pill 增高后的补偿） */
+    private const val L1_L2_GAP_RATIO = 0.0116f
+    /** 角标块底 → 防伪行墨顶（真机成片实测，角标整体贴防伪行更近） */
+    private const val BADGE_CODE_GAP_RATIO = 0.0062f
     /** 「相机」墨迹右缘 → 圆角块左缘 13/1920 */
     private const val LINE2_PILL_GAP_RATIO = 0.0068f
     /**
@@ -80,13 +85,13 @@ object BottomMarks {
      * 参考图从灰度反解出 alpha ≈ 0.80，色相偏浅蓝 —— 背景要能透出来，
      * 实心浅色块在照片上会像贴了张白纸。
      */
-    private const val PILL_BG = 0xDDD9E2EC.toInt()
+    private const val PILL_BG = 0xDCE6EFF5.toInt()
 
     /** 圆角块文字色（参考图实测深墨） */
     private const val PILL_FG = 0xFF3E434A.toInt()
 
-    /** 「今」字内的橙黄色小横条（参考图实测色值与相对位置） */
-    private const val JIN_DASH_COLOR = 0xFFFFC438.toInt()
+    /** 「今」字内的橙黄色小横条（真机成片实测：约 9×6px @1920W，色值更浅） */
+    private const val JIN_DASH_COLOR = 0xFFFFD070.toInt()
 
     /**
      * 导入图片的最大宽度占画面宽比例。
@@ -99,7 +104,18 @@ object BottomMarks {
     private const val IMAGE_MAX_H_RATIO = 0.09f
 
     /**
-     * 导入图片的最大高度，按**画面宽**换算：0.09 × 4/3 = 0.12。
+     * 内置默认角标素材（从真机原版成片 1920×2560 逐像素提取的透明 PNG）：
+     * 仅默认文案「今日水印 / 相机 / 真实可验」启用，保证字形（含定制「今」字）、
+     * 字重、字距、药丸底色与阴影与原版视觉一致；自定义文案仍走矢量绘制。
+     * 裁剪框相对右下锚点 (right, bottom) 的偏移（@1920W 像素）：
+     * 左 307 / 右 -3 / 上 181 / 下 33。
+     */
+    private const val BUILTIN_LEFT_RATIO = 307f / 1920f
+    private const val BUILTIN_RIGHT_RATIO = -3f / 1920f
+    private const val BUILTIN_TOP_RATIO = 181f / 1920f
+    private const val BUILTIN_BOTTOM_RATIO = 33f / 1920f
+
+    /** 导入图片的最大高度，按**画面宽**换算：0.09 × 4/3 = 0.12。
      *
      * v0.6.41（用户反馈 2026-11-22「编辑器内预览的角标大小和外面的预览不一致」）：
      * 原来高度上限直接取 `h * IMAGE_MAX_H_RATIO`，于是角标尺寸会随画布**高宽比**变化——
@@ -181,12 +197,14 @@ object BottomMarks {
         }
 
         // 同一把画笔负责字高、避让和最终绘制。非目标模板保留原画笔和角标。
-        val codePaint = AntiCounterfeit.stripPaint(w).apply {
-            if (fixedBold != null) typeface = fixedBold
-        }
+        // 防伪行固定用 AntiCounterfeit.stripPaint（系统默认粗体 + 紧凑横缩）：
+        // 标准成片该行不是模板字体（noto_sc_badge 会更宽更高，导致「防伪」起始左偏）。
+        val codePaint = AntiCounterfeit.stripPaint(w)
         val badgeHeight = if (hasBadge) {
             if (badgeImage != null) {
                 drawImageBadge(canvas, anchorX, anchorY, badgeImage, code.orEmpty(), w, badgeScale, codePaint, measureWidth)
+            } else if (line1.isBlank() && line2.isBlank() && pill.isBlank() && defaultBadgeBitmap != null) {
+                drawBuiltinBadgeBitmap(canvas, anchorX, anchorY, defaultBadgeBitmap!!, code.orEmpty(), w, measureWidth)
             } else {
                 drawDefaultBadge(canvas, anchorX, anchorY, code.orEmpty(), w, line1, line2, pill,
                     fixedBold ?: badgeFont(), codePaint, measureWidth)
@@ -238,6 +256,7 @@ object BottomMarks {
             textSize = 100f
             typeface = font
             letterSpacing = 0f
+            textScaleX = BADGE_SCALE_X
         }
         val naturalAt100 = p.measureText(text)
         if (naturalAt100 <= 0f) return 0f
@@ -284,10 +303,12 @@ object BottomMarks {
         val p2Probe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = probe
             typeface = font
+            textScaleX = BADGE_SCALE_X
         }
         val pillTextProbe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = probe * PILL_TEXT_PER_L2
             typeface = font
+            textScaleX = BADGE_SCALE_X
         }
         val pillHPprobe = probe * PILL_H_PER_TEXT
         // 除固定间距外，其余各项都与 L2 字号成正比 → 整式对字号线性，一次求解即可
@@ -325,19 +346,18 @@ object BottomMarks {
         // ---- L1（右对齐，撑满 targetW）----
         val l1InkH = inkHeight(p1, text1)
         val l1InkTop = l1InkBottom - l1InkH
-        val l1Left = right - paintMeasure(p1, text1)
-        drawTextInkRight(canvas, p1, text1, right, l1InkTop, l1InkH)
-        // 默认品牌文案时，在「今」字内补橙黄色小横条（与参考图成片一致）
-        if (text1 == DEFAULT_LINE1) {
-            val dashW = targetW * 0.056f
-            val dashH = l1InkH * 0.158f
-            val dashCx = l1Left + targetW * 0.109f
-            val dashTop = l1InkTop + l1InkH * 0.316f
-            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = JIN_DASH_COLOR }
-            canvas.drawRoundRect(
-                RectF(dashCx - dashW / 2f, dashTop, dashCx + dashW / 2f, dashTop + dashH),
-                dashH * 0.25f, dashH * 0.25f, dashPaint,
-            )
+        val jinScale = l1InkH / 57f
+        val glyphGap = l1Size * L1_SPACING
+        // 原版「今」是定制字标（平顶人字头 + 无「丶」，橙条替代点），单绘矢量路径
+        val tail = if (text1 == DEFAULT_LINE1) text1.substring(1) else ""
+        val tailW = if (tail.isNotEmpty()) paintMeasure(p1, tail) else 0f
+        val l1VisW = if (tail.isNotEmpty()) 59f * jinScale + glyphGap + tailW else paintMeasure(p1, text1)
+        val l1Left = right - l1VisW
+        if (tail.isNotEmpty()) {
+            drawCustomJin(canvas, l1Left, l1InkTop, jinScale, w)
+            drawTextInkLeft(canvas, p1, tail, l1Left + 59f * jinScale + glyphGap, l1InkTop, l1InkH)
+        } else {
+            drawTextInkRight(canvas, p1, text1, right, l1InkTop, l1InkH)
         }
 
         // ---- 半透明圆角块（右端贴右留白）----
@@ -359,9 +379,67 @@ object BottomMarks {
 
         // ---- L2：右对齐到圆角块左侧，与块垂直居中 ----
         val line2Right = pillRect.left - gapAbs
-        measureWidth?.invoke(maxOf(paintMeasure(p1, text1), pillW + gapAbs + paintMeasure(p2, text2)))
+        measureWidth?.invoke(maxOf(l1VisW, pillW + gapAbs + paintMeasure(p2, text2)))
         drawTextInkRight(canvas, p2, text2, line2Right, l2InkTop, l2InkH)
         return w * (BADGE_CODE_GAP_RATIO + L1_L2_GAP_RATIO) + (pillH + l2InkH) / 2f + l1InkH
+    }
+
+    /**
+     * 原版「今」字定制字标（1920×2560 真机实测 59×57px 墨迹框，平顶人字头、无「丶」）：
+     * 三段填充多边形 + 橙黄小横条替代原本的点，按 [s = 墨高/57] 等比缩放。
+     */
+    private fun drawCustomJin(canvas: Canvas, left: Float, top: Float, s: Float, w: Float) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            setShadowLayer(w * 0.004f, w * 0.001f, w * 0.0015f, 0x99000000.toInt())
+        }
+        val polys = listOf(
+            floatArrayOf(20f, 0f, 39f, 0f, 59f, 25f, 50f, 25f, 34f, 10f, 25f, 10f, 9f, 25f, 0f, 25f),
+            floatArrayOf(5f, 32f, 54f, 32f, 54f, 41f, 5f, 41f),
+            floatArrayOf(41f, 34f, 54f, 38f, 50f, 48f, 32f, 57f, 22f, 57f, 40f, 44f),
+        )
+        for (p in polys) {
+            val path = Path().apply {
+                moveTo(left + p[0] * s, top + p[1] * s)
+                var i = 2
+                while (i < p.size) {
+                    lineTo(left + p[i] * s, top + p[i + 1] * s)
+                    i += 2
+                }
+                close()
+            }
+            canvas.drawPath(path, fill)
+        }
+        canvas.drawRoundRect(
+            RectF(left + 25f * s, top + 20f * s, left + 34f * s, top + 26f * s),
+            1.2f * s, 1.2f * s,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = JIN_DASH_COLOR },
+        )
+    }
+
+    /**
+     * 画内置默认角标素材（真机原版成片提取的透明 PNG）：按右下锚点等比例定位。
+     * 素材本身已含阴影与半透明药丸，不再叠加额外阴影。
+     */
+    private fun drawBuiltinBadgeBitmap(
+        canvas: Canvas,
+        right: Float,
+        bottom: Float,
+        bmp: Bitmap,
+        code: String,
+        w: Float,
+        measureWidth: ((Float) -> Unit)?,
+    ): Float {
+        val dst = RectF(
+            right - w * BUILTIN_LEFT_RATIO,
+            bottom - w * BUILTIN_TOP_RATIO,
+            right - w * BUILTIN_RIGHT_RATIO,
+            bottom - w * BUILTIN_BOTTOM_RATIO,
+        )
+        val ih = dst.height()
+        measureWidth?.invoke(dst.width())
+        canvas.drawBitmap(bmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return ih + if (code.isNotBlank()) w * BADGE_CODE_GAP_RATIO else 0f
     }
 
     /**
@@ -405,12 +483,39 @@ object BottomMarks {
         return ih + if (code.isNotBlank()) w * BADGE_CODE_GAP_RATIO else 0f
     }
 
+    /** 防伪行基线相对右下锚点的上移量（1920W 基准 2px，v0.9.0 真机像素对齐） */
+    private const val CODE_BASELINE_UP_RATIO = 2f / 1920f
+
+    /**
+     * 「防伪」前缀的横向缩放与描边（v0.9.2 真机像素对齐）：
+     * 标准成片「防伪」42px 宽、ink 585；v0.9.1 横缩 0.913 后宽度已对但 ink 仅 490，
+     * 需 0.5px 描边补足字重（fakeBold 过粗），横缩相应收到 0.905 抵消描边扩宽。
+     * 编码段只需 0.975 横缩 + 0.2px 描边，两段参数不同故从右向左分别绘制。
+     */
+    private const val CODE_LABEL_SCALE_X = 0.905f
+    private const val CODE_LABEL_STROKE = 0.5f
+    /**
+     * 编码段相对「防伪」基线上移量（v0.9.4 真机像素对齐）：
+     * 标准成片编码墨迹 y2519..2538；上移 2px 得 2518..2538（顶高 1px），上移 1.2px 得 2519..2539（底低 1px），
+     * 取 1.7px 配合 0.15px 描边让墨顶墨底同时落在标准范围。
+     */
+    private const val CODE_BODY_UP_RATIO = 1.7f / 1920f
+
     /** 画防伪码行（沿用 AntiCounterfeit 的画笔与文案，保证与旧版完全一致） */
     private fun drawCode(canvas: Canvas, right: Float, bottom: Float, code: String, paint: Paint, w: Float) {
-        val text = AntiCounterfeit.stripText(code)
+        val label = com.engcamera.i18n.I18n.t("防伪")
+        val body = " " + code
         // 参考图防伪行比品牌两行右侧再收进一点
         val codeRight = right - w * 0.010f
-        canvas.drawText(text, codeRight - paint.measureText(text), bottom, paint)
+        val baseline = bottom - w * CODE_BASELINE_UP_RATIO
+        val bodyW = paint.measureText(body)
+        val labelPaint = Paint(paint).apply {
+            textScaleX = CODE_LABEL_SCALE_X
+            strokeWidth = CODE_LABEL_STROKE
+        }
+        val labelW = labelPaint.measureText(label)
+        canvas.drawText(body, codeRight - bodyW, baseline - w * CODE_BODY_UP_RATIO, paint)
+        canvas.drawText(label, codeRight - bodyW - labelW, baseline, labelPaint)
     }
 
     // ---------- 按墨迹排版的辅助 ----------
@@ -455,16 +560,24 @@ object BottomMarks {
             color = 0xFFFFFFFF.toInt()
             textSize = size
             typeface = font
+            textScaleX = BADGE_SCALE_X
+            isFakeBoldText = true
             setShadowLayer(canvasW * 0.004f, canvasW * 0.001f, canvasW * 0.0015f, 0x99000000.toInt())
         }
 
     /** 角标专用 CJK 粗体（Application.onCreate 预热；缺失回退 DEFAULT_BOLD 不崩） */
     @Volatile private var badgeTypeface: Typeface? = null
+    @Volatile private var defaultBadgeBitmap: Bitmap? = null
 
     fun ensureFonts(context: android.content.Context) {
         if (badgeTypeface == null) {
             badgeTypeface = runCatching {
                 Typeface.createFromAsset(context.assets, "fonts/noto_sc_badge.ttf")
+            }.getOrNull()
+        }
+        if (defaultBadgeBitmap == null) {
+            defaultBadgeBitmap = runCatching {
+                context.assets.open("fonts/badge_default.png").use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
         }
     }

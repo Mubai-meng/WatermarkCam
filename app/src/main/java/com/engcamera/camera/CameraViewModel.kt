@@ -1126,18 +1126,46 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         scheduleWmStylePersist()
     }
 
-    /** 文字色（标题+正文同步） */
-    fun setWatermarkTextColor(argb: Long) {
+    /** 色板只改 RGB，保留当前颜色的 alpha（半透明标题条/底色不因换色变不透明） */
+    private fun keepColorAlpha(current: Long, rgb: Long): Long =
+        (current and 0xFF000000L) or (rgb and 0x00FFFFFFL)
+
+    /** 标题文字颜色 */
+    fun setWatermarkTitleTextColor(argb: Long) {
         container.repository.update(persist = false) { s ->
-            s.copy(style = s.style.copy(titleTextColor = argb, bodyTextColor = argb))
+            s.copy(style = s.style.copy(titleTextColor = keepColorAlpha(s.style.titleTextColor, argb)))
         }
         scheduleWmStylePersist()
     }
 
-    /** 主题色（accentColor） */
-    fun setWatermarkAccentColor(argb: Long) {
+    /** 正文文字颜色 */
+    fun setWatermarkBodyTextColor(argb: Long) {
         container.repository.update(persist = false) { s ->
-            s.copy(style = s.style.copy(accentColor = argb))
+            s.copy(style = s.style.copy(bodyTextColor = keepColorAlpha(s.style.bodyTextColor, argb)))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 标题底色 */
+    fun setWatermarkTitleBgColor(argb: Long) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(titleBgColor = keepColorAlpha(s.style.titleBgColor, argb)))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 正文底色 */
+    fun setWatermarkBodyBgColor(argb: Long) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(bodyBgColor = keepColorAlpha(s.style.bodyBgColor, argb)))
+        }
+        scheduleWmStylePersist()
+    }
+
+    /** 记录点颜色 */
+    fun setWatermarkRecDotColor(argb: Long) {
+        container.repository.update(persist = false) { s ->
+            s.copy(style = s.style.copy(recDotColor = keepColorAlpha(s.style.recDotColor, argb)))
         }
         scheduleWmStylePersist()
     }

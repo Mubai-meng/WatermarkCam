@@ -1652,8 +1652,11 @@ fun CameraScreen(
                 onStyleBgOpacity = { vm.setWatermarkBgOpacity(it) },
                 onStyleWidthRatio = { vm.setWatermarkWidthRatio(it) },
                 onStyleSizeScale = { vm.setWatermarkSizeScale(it) },
-                onStyleTextColor = { vm.setWatermarkTextColor(it) },
-                onStyleAccentColor = { vm.setWatermarkAccentColor(it) },
+                onStyleTitleTextColor = { vm.setWatermarkTitleTextColor(it) },
+                onStyleBodyTextColor = { vm.setWatermarkBodyTextColor(it) },
+                onStyleTitleBgColor = { vm.setWatermarkTitleBgColor(it) },
+                onStyleBodyBgColor = { vm.setWatermarkBodyBgColor(it) },
+                onStyleRecDotColor = { vm.setWatermarkRecDotColor(it) },
                 onRestoreStyle = { vm.restoreWatermarkStyle(it) },
                 onSetTeam = {
                     showEditWatermarkSheet = false

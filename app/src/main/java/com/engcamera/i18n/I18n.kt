@@ -672,6 +672,8 @@ private val EN_DICT: Map<String, String> = mapOf(
     // —— 标注文字模板（v0.6.43，用户需求 2026-11-23；v0.6.44 增删）——
     "文字模板" to "Text template",
     "文字颜色" to "Text color",
+    "标题文字" to "Title text",
+    "正文文字" to "Body text",
     "背景颜色" to "Background color",
     "描边颜色" to "Outline color",
     "标记点颜色" to "Marker color",

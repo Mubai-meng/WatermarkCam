@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,6 +65,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -98,8 +98,9 @@ import kotlin.math.roundToInt
  *          「+ 批量添加历史记录」、「保存」。保存时写回内容/高亮/置顶(挪到最前)。
  * - NEW_FIELD 「+ 自定义内容」→ 同一编辑页，标签块可输入标题，保存新增 CUSTOM 字段。
  * - SETTINGS 「设置/另存为」→ 水印设置：两张卡片「改颜色/大小/样式」「另存为新水印(可多个水印快速切换，水印不丢失)」。
- * - STYLE   「改颜色/大小/样式」→ 水印样式设置：取消 | 标题 | 保存；预览；水印样式/品牌图 tabs；
- *           不透明/半透明/全透明 预设；透明度/调大小/调宽窄 滑杆；文字色；主题色。
+ * - STYLE   「改颜色/大小/样式」→ 水印样式设置：取消 | 标题 | 保存；预览；
+ *           不透明/半透明/全透明 预设；透明度/调大小/调宽窄 滑杆；
+ *           标题文字/正文文字、标题底色/正文底色、记录点颜色。
  *           「取消」回滚到进入前样式，「保存」保留。
  * 图片水印 / 导航二维码 这类非文本字段仍交给完整编辑器（onOpenAdvanced）。
  */
@@ -124,8 +125,11 @@ internal fun TodayEditWatermarkSheet(
     onStyleBgOpacity: (Int) -> Unit,
     onStyleWidthRatio: (Float) -> Unit,
     onStyleSizeScale: (Float) -> Unit,
-    onStyleTextColor: (Long) -> Unit,
-    onStyleAccentColor: (Long) -> Unit,
+    onStyleTitleTextColor: (Long) -> Unit,
+    onStyleBodyTextColor: (Long) -> Unit,
+    onStyleTitleBgColor: (Long) -> Unit,
+    onStyleBodyBgColor: (Long) -> Unit,
+    onStyleRecDotColor: (Long) -> Unit,
     onRestoreStyle: (WatermarkStyle) -> Unit,
     onSetTeam: () -> Unit,
     onHelp: () -> Unit,
@@ -228,9 +232,11 @@ internal fun TodayEditWatermarkSheet(
             onBgOpacity = onStyleBgOpacity,
             onWidthRatio = onStyleWidthRatio,
             onSizeScale = onStyleSizeScale,
-            onTextColor = onStyleTextColor,
-            onAccentColor = onStyleAccentColor,
-            onToggleLogo = onToggleLogo,
+            onTitleTextColor = onStyleTitleTextColor,
+            onBodyTextColor = onStyleBodyTextColor,
+            onTitleBgColor = onStyleTitleBgColor,
+            onBodyBgColor = onStyleBodyBgColor,
+            onRecDotColor = onStyleRecDotColor,
             onCancel = {
                 styleEntry?.let(onRestoreStyle)
                 styleEntry = null
@@ -1121,15 +1127,20 @@ private fun EwStylePage(
     onBgOpacity: (Int) -> Unit,
     onWidthRatio: (Float) -> Unit,
     onSizeScale: (Float) -> Unit,
-    onTextColor: (Long) -> Unit,
-    onAccentColor: (Long) -> Unit,
-    onToggleLogo: (Boolean) -> Unit,
+    onTitleTextColor: (Long) -> Unit,
+    onBodyTextColor: (Long) -> Unit,
+    onTitleBgColor: (Long) -> Unit,
+    onBodyBgColor: (Long) -> Unit,
+    onRecDotColor: (Long) -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
 ) {
     val tc = todayColors()
-    var tab by remember { mutableStateOf(0) }
     val style = state.style
+    val hasRecDot = remember(state.templateId) {
+        val tpl = com.engcamera.data.WatermarkTemplates.find(state.templateId)
+        tpl == null || tpl.options.any { it.key == "recDot" }
+    }
     val baseStyle = remember(state.templateId) {
         com.engcamera.data.WatermarkTemplates.find(state.templateId)?.let { it.snapshot?.style ?: it.style }
     }
@@ -1215,7 +1226,7 @@ private fun EwStylePage(
             }
         }
 
-        // 下半白面板
+        // 下半白面板（已去掉「水印样式 / 品牌图」双页签，品牌图入口仍在编辑水印列表）
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1223,25 +1234,14 @@ private fun EwStylePage(
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .background(tc.sheetBg),
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(48.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .navigationBarsPadding(),
             ) {
-                EwStyleTab(I18n.t("水印样式"), tab == 0) { tab = 0 }
-                Spacer(Modifier.width(28.dp))
-                EwStyleTab(I18n.t("品牌图"), tab == 1) { tab = 1 }
-            }
-
-            if (tab == 0) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                        .navigationBarsPadding(),
-                ) {
                     // 背景样式预设：不透明 / 半透明 / 全透明
                     Row(
                         Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -1269,12 +1269,7 @@ private fun EwStylePage(
                                             .background(Color(0xFF9A9EA6)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        val previewState = remember(
-                                            bg, style.layout, style.titleBgColor, style.bodyBgColor,
-                                            style.accentColor, style.bodyFontSizeRatio, style.titleFontSizeRatio,
-                                        ) {
-                                            state.copy(style = style.copy(bgOpacity = bg))
-                                        }
+                                        val previewState = state.copy(style = style.copy(bgOpacity = bg))
                                         BoxWithConstraints(
                                             Modifier.fillMaxSize().padding(6.dp),
                                             contentAlignment = Alignment.Center,
@@ -1349,146 +1344,135 @@ private fun EwStylePage(
                     )
 
                     Spacer(Modifier.height(6.dp))
-                    // 文字色
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            I18n.t("文字色"),
-                            color = tc.ink,
-                            fontSize = 16.sp,
-                            modifier = Modifier.width(64.dp),
+                    EwColorSwatchRow(
+                        label = I18n.t("标题文字"),
+                        colors = EW_TEXT_COLORS,
+                        selected = style.titleTextColor,
+                        roundedSquare = true,
+                        onPick = onTitleTextColor,
+                    )
+                    EwColorSwatchRow(
+                        label = I18n.t("正文文字"),
+                        colors = EW_TEXT_COLORS,
+                        selected = style.bodyTextColor,
+                        roundedSquare = true,
+                        onPick = onBodyTextColor,
+                    )
+                    EwColorSwatchRow(
+                        label = I18n.t("标题底色"),
+                        colors = EW_BG_COLORS,
+                        selected = style.titleBgColor,
+                        roundedSquare = false,
+                        onPick = onTitleBgColor,
+                    )
+                    EwColorSwatchRow(
+                        label = I18n.t("正文底色"),
+                        colors = EW_BG_COLORS,
+                        selected = style.bodyBgColor,
+                        roundedSquare = false,
+                        onPick = onBodyBgColor,
+                    )
+                    if (hasRecDot) {
+                        EwColorSwatchRow(
+                            label = I18n.t("记录点"),
+                            colors = EW_DOT_COLORS,
+                            selected = style.recDotColor,
+                            roundedSquare = false,
+                            onPick = onRecDotColor,
                         )
-                        Row(
-                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                0xFFFFD400L, 0xFFFF8A3DL, 0xFFFF7EB3L, 0xFF111111L, 0xFFFFFFFFL,
-                            ).forEach { argb ->
-                                val col = Color(argb)
-                                val sel = style.bodyTextColor == argb
-                                Box(
-                                    Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (argb == 0xFFFFFFFFL) Color(0xFF6E727A) else Color(0xFFF1F2F4))
-                                        .then(
-                                            if (sel) Modifier.border(2.dp, tc.sheetBlue, RoundedCornerShape(6.dp)) else Modifier,
-                                        )
-                                        .clickable { onTextColor(argb) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("A", color = col, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                    // 主题色
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            I18n.t("主题色"),
-                            color = tc.ink,
-                            fontSize = 16.sp,
-                            modifier = Modifier.width(64.dp),
-                        )
-                        Row(
-                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                0xFF2F7CF6L, 0xFF2BC4C4L, 0xFF00B578L, 0xFFFF8A00L, 0xFFF0413EL, 0xFF8B5CF6L,
-                                0xFF535E96L,
-                            ).forEach { argb ->
-                                val sel = (style.accentColor and 0xFFFFFFL) == (argb and 0xFFFFFFL)
-                                Box(
-                                    Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(argb))
-                                        .clickable { onAccentColor(argb) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (sel) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = I18n.t("已选中"),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                     Spacer(Modifier.height(10.dp))
-                }
-            } else {
-                // 品牌图 tab
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 16.dp)
-                        .navigationBarsPadding(),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().height(60.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            I18n.t("显示品牌图（logo）"),
-                            color = tc.ink,
-                            fontSize = 16.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = state.logoEnabled,
-                            onCheckedChange = onToggleLogo,
-                            colors = ewSwitchColors(),
-                        )
-                    }
-                    EwDivider()
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        I18n.t("logo 图片与位置的更多设置：回到编辑水印，点「品牌图（logo）」行进入完整编辑器"),
-                        color = tc.subInk,
-                        fontSize = 13.sp,
-                    )
-                }
             }
         }
     }
 }
 
+private val EW_TEXT_COLORS = listOf(
+    0xFFFFD400L, 0xFFFF8A3DL, 0xFFFF7EB3L, 0xFF111111L, 0xFFFFFFFFL,
+)
+// 底色色板：7 色（含用户指定的 #535E96），等宽均分铺满一行，无需横向滚动即可全部看到
+private val EW_BG_COLORS = listOf(
+    0xFF2F7CF6L, 0xFF2BC4C4L, 0xFF00B578L, 0xFFFF8A00L, 0xFFF0413EL, 0xFF8B5CF6L, 0xFF535E96L,
+)
+private val EW_DOT_COLORS = listOf(
+    0xFFFFC107L, 0xFFF0413EL, 0xFFFF8A00L, 0xFF00B578L, 0xFF2F7CF6L, 0xFF8B5CF6L, 0xFFFFFFFFL,
+)
+
+/**
+ * 颜色调节行：左侧 4 字标题 + 右侧色块（等宽均分，7 色也能一屏全显）。
+ * [roundedSquare] = true 画白底「A」字块（文字色）；false 画圆形色块（底色 / 记录点）。
+ */
 @Composable
-private fun EwStyleTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun EwColorSwatchRow(
+    label: String,
+    colors: List<Long>,
+    selected: Long,
+    roundedSquare: Boolean,
+    onPick: (Long) -> Unit,
+) {
     val tc = todayColors()
-    Column(
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            color = if (selected) tc.ink else tc.subInk,
-            fontSize = 17.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = tc.ink,
+            fontSize = 15.sp,
+            modifier = Modifier.width(64.dp),
         )
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .width(22.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) tc.sheetBlue else Color.Transparent),
-        )
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            colors.forEach { argb ->
+                val col = Color(argb)
+                val sel = (selected and 0xFFFFFFL) == (argb and 0xFFFFFFL)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onPick(argb) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (roundedSquare) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (argb == 0xFFFFFFFFL) Color(0xFF6E727A) else Color(0xFFF1F2F4))
+                                .then(
+                                    if (sel) Modifier.border(2.dp, tc.sheetBlue, RoundedCornerShape(6.dp)) else Modifier,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("A", color = col, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .then(
+                                    if (sel) Modifier.border(2.dp, tc.sheetBlue, CircleShape) else Modifier,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (sel) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = I18n.t("已选中"),
+                                    tint = if (col.luminance() > 0.6f) Color.Black else Color.White,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
