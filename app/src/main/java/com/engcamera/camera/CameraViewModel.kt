@@ -683,6 +683,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val currentIdx = qualities.indexOfFirst { it.quality == e.videoQuality.quality }.coerceAtLeast(0)
         // 切镜头后所选画质可能不被新镜头支持（如前摄无 4K）：落到该镜头支持的最高档
         if (qualities.isNotEmpty()) e.videoQuality = qualities[currentIdx]
+        // 兼容模式仅影响本次会话，不覆盖偏好。
+        val displayedIdx = if (e.videoCompatibilityMode) {
+            showToast(I18n.t("已切换至兼容录像模式"))
+            qualities.indexOfFirst { it.quality == 1 }.takeIf { it >= 0 } ?: currentIdx
+        } else currentIdx
         // 照片画质：按新镜头重算；之前选中的档位在新列表中存在则保持，否则落最高档。
         // **列表为空时不要动字段**：provider 未 init 时 getSupportedPhotoQualities()
         // 返回空表，此时若照旧赋 null，会把待恢复的档位抹掉（上一版"重启还是最高"的帮凶）
@@ -709,7 +714,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                 mainZoomMin = e.mainZoomMin,
                 frontCamera = e.frontCamera,
                 videoQualities = qualities,
-                videoQualityIndex = currentIdx,
+                videoQualityIndex = displayedIdx,
                 photoQualities = photoQs,
                 photoQualityIndex = photoIdx,
             )
@@ -2086,7 +2091,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                         _ui.update {
                             it.copy(
                                 confirmation = PhotoConfirmation(
-                                    captureProject, capturedState, capturedValues, captureRoll, frameRotation,
+                                    captureProject, capturedState, capturedValues, captureRoll, frameRotation, mirrored = mirror,
                                 ),
                                 confirmBitmap = upright,
                                 annotations = emptyList(),
@@ -2115,7 +2120,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                     _ui.update { it.copy(capturing = false) }
                     _mediaVersion.value += 1
                 } catch (t: Throwable) {
-                    t.printStackTrace()
+                    Log.e("CameraVM", "Photo processing or save failed", t)
                     file.delete()
                     _ui.update { it.copy(capturing = false, toast = I18n.t("保存失败：{msg}").replace("{msg}", t.message ?: "")) }
                 }
@@ -2139,11 +2144,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     ): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= MAX_SIDE || bounds.outHeight / (sample * 2) >= MAX_SIDE) {
-            sample *= 2
+        val sample = previewSampleSize(bounds.outWidth, bounds.outHeight)
+        Log.i("CameraVM", "JPEG ${bounds.outWidth}x${bounds.outHeight} sample=$sample")
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inMutable = true
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val src = BitmapFactory.decodeFile(tempFile.absolutePath, opts)
             ?: error(I18n.t("照片解码失败"))
         val deg = MediaSaver.exifDegrees(tempFile.absolutePath)
@@ -2278,14 +2284,13 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
 
     /** 丢弃确认态照片：删临时文件回拍摄模式（不计数） */
     fun confirmDiscard() {
-        val bmp = _ui.value.confirmBitmap
         _ui.update {
             it.copy(
                 confirmation = null, confirmBitmap = null, annotations = emptyList(),
                 textItems = emptyList(), selectedTextId = null,
             )
         }
-        bmp?.recycle()
+        // Compose 仍可能在退出动画中引用预览图，让最后一个持有者释放它。
         confirmTempFile?.delete()
         confirmTempFile = null
     }
@@ -2309,7 +2314,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                saveConfirmed(
+                if (!saveLargePhoto(
+                    file, photo, confirmation.mirrored, confirmation.frameRotation,
+                    target.state, confirmation.dynamic, target.name, st.annotations, st.textItems,
+                )) saveConfirmed(
                     file, photo, confirmation.frameRotation,
                     target.state, confirmation.dynamic, target.name,
                     st.annotations, st.textItems,
@@ -2321,8 +2329,6 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                 t.printStackTrace()
                 file.delete()
                 _ui.update { it.copy(capturing = false, toast = I18n.t("保存失败：{msg}").replace("{msg}", t.message ?: "")) }
-            } finally {
-                photo.recycle()
             }
         }
     }
@@ -2343,9 +2349,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     /** 快拍、确认和相册图片共用。原图只读，返回值归保存调用者所有。 */
     private fun renderPhoto(
         photo: Bitmap, state: WatermarkState, values: DynamicValues, frameRotation: Int, fs: FullScreenWatermark,
+        reusePhoto: Boolean = false,
     ): Bitmap {
         if (state.photoFooter) return PhotoFooter.append(photo, state, values, fs)
-        val out = photo.copy(Bitmap.Config.ARGB_8888, true)
+        val out = if (reusePhoto && photo.isMutable && photo.config == Bitmap.Config.ARGB_8888) {
+            photo
+        } else photo.copy(Bitmap.Config.ARGB_8888, true)
         WatermarkRenderer.drawOnCanvas(
             Canvas(out), photo.width, photo.height, state, values, state.rotationDeg, frameRotation,
             backdrop = photo, gravityAnchor = true, antiFakeCode = antiFakeCodeFor(state, photo, values),
@@ -2503,6 +2512,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             tempFile, mirror = mirror, nightEnhance = nightEnhance, beauty = beauty,
             screenOptimize = screenOptimize,
         )
+        if (saveLargePhoto(tempFile, upright, mirror, frameRotation, effective, capturedValues, currentProjectName())) {
+            upright.recycle()
+            return
+        }
         // 水印全关时成片=原图：只保存一张（即使"保存原图"开着也不重复存两张）；
         // 但防伪码或品牌角标开着时仍须走烧录路径（右下角要印东西）。
         // v0.6.63：图片水印也是水印——只剩图片字段时同样必须烧录
@@ -2524,14 +2537,18 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
         val takenAt = System.currentTimeMillis()
         val pName = currentProjectName()
         try {
-            val out = renderPhoto(upright, effective, capturedValues, frameRotation, fs)
+            // 仅直接保存且不再需要原图时原地绘制。玻璃模板须读取未叠加的背景。
+            val saveOriginal = container.repository.saveOriginal.value
+            val reuse = !saveOriginal && !(fs.enabled && fs.keepCleanCopy) &&
+                effective.style.layout != "LIQUID_GLASS"
+            val out = renderPhoto(upright, effective, capturedValues, frameRotation, fs, reusePhoto = reuse)
             try {
-                if (container.repository.saveOriginal.value) {
+                if (saveOriginal) {
                     runCatching { MediaSaver.saveBitmap(context, upright, takenAt, treeUri = saveTreeUri(), projectName = pName) }
                 }
                 MediaSaver.saveBitmap(context, out, takenAt + 1000, treeUri = saveTreeUri(), projectName = pName)
             } finally {
-                out.recycle()
+                if (out !== upright) out.recycle()
             }
             if (fs.enabled && fs.keepCleanCopy) {
                 val clean = renderPhoto(upright, effective, capturedValues, frameRotation, fs.copy(enabled = false))
@@ -2545,6 +2562,49 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             upright.recycle()
         }
         tempFile.delete()
+    }
+
+    // 仅在全部变体编码成功后才写相册。发布阶段的存储错误不重试，避免重复落盘。
+    private suspend fun saveLargePhoto(
+        file: File, preview: Bitmap, mirror: Boolean, rotation: Int, state: WatermarkState,
+        values: DynamicValues, name: String?, anns: List<CameraUiState.PhotoAnnotation> = emptyList(),
+        texts: List<CameraUiState.TextItem> = emptyList(),
+    ): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (previewSampleSize(bounds.outWidth, bounds.outHeight) == 1) return false
+        val fs = container.repository.fullScreenWatermark.value
+        val annotation: ((Canvas, Float, Float) -> Unit)? = if (anns.isEmpty() && texts.isEmpty()) null
+            else { c, w, h -> drawAnnotationsOn(c, w, h, anns, texts) }
+        val outputs = mutableListOf<Pair<Long, File>>()
+        val taken = System.currentTimeMillis()
+        try {
+            try {
+                StripPhoto(file, mirror).use { source ->
+                    val export = LargePhotoExport(source, preview, state, values, rotation, fs, annotation)
+                    val marked = state.hasVisibleFields(state.navigationStamp(values)) ||
+                        (state.marksEnabled && (state.antiFake || state.brandBadge)) || fs.enabled
+                    export.render(container.repository.saveOriginal.value && (marked || annotation != null)) { offset ->
+                        File.createTempFile("strip_", ".jpg", context.cacheDir).also { outputs.add(offset to it) }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (e !is Exception && e !is OutOfMemoryError) throw e
+                Log.w("CameraVM", "Full resolution export failed, using sampled photo", e)
+                showToast(I18n.t("原尺寸处理失败，将以预览尺寸保存"))
+                return false
+            }
+            val tree = saveTreeUri()
+            for ((offset, output) in outputs) {
+                MediaSaver.saveEncodedPhoto(context, output, taken + offset, tree, name)
+            }
+            file.delete()
+            return true
+        } finally {
+            outputs.forEach { it.second.delete() }
+        }
     }
 
     /** 原图算指纹；导航码可能覆盖上部采样区，仅把码块合入取样，不修改原图和手动码。 */
@@ -2619,6 +2679,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
                 }
 
                 is VideoRecordEvent.Finalize -> {
+                    if (event.hasError()) Log.e("CameraVM", "Recording failed: ${event.error}", event.cause)
                     stopTimer()
                     stopScreenSaverWatch()
                     rollTimelineJob?.cancel()
@@ -2640,6 +2701,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
             }
         }
         if (rec == null) {
+            rollTimelineJob?.cancel()
+            videoWatermarkSnapshot = null
+            file.delete()
             pendingVideoFile = null
             _ui.update { it.copy(capturing = false, toast = I18n.t("录像启动失败")) }
         } else {

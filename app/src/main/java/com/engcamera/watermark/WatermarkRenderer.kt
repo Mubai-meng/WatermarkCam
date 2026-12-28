@@ -1,5 +1,6 @@
 package com.engcamera.watermark
 
+import com.engcamera.data.codeScale
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -17,10 +18,10 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import com.engcamera.data.LocationLines
 import com.engcamera.data.DynamicValues
+import com.engcamera.data.TemplateBackend
 import com.engcamera.data.FieldType
 import com.engcamera.data.NavigationStamp
 import com.engcamera.data.navigationStamp
-import com.engcamera.data.TemplateBackend
 import com.engcamera.data.WatermarkField
 import com.engcamera.data.WatermarkState
 import com.engcamera.data.WatermarkStyle
@@ -137,6 +138,7 @@ object WatermarkRenderer {
             "TODAY_CLOCK" -> renderTodayClock(s, canvasWidth, dynamic)
             "TODAY_CLOCK1" -> renderTodayClock1(s, canvasWidth, dynamic)
             "TODAY_CLOCK2" -> renderTodayClock2(s, canvasWidth, dynamic)
+            "WATER_CLOCK" -> renderWaterClock(s, canvasWidth, dynamic)
             "TODAY_CLOCK3" -> renderTodayClock3(s, canvasWidth, dynamic)
             "MARK_CARD" -> renderMarkCard(s, canvasWidth, dynamic, lightBody = false)
             "MARK_CARD_LIGHT" -> renderMarkCard(s, canvasWidth, dynamic, lightBody = true)
@@ -198,6 +200,7 @@ object WatermarkRenderer {
         val corner: Float,
         /** 与 rows 一一对应：该行是否用了字段高亮画笔（液态玻璃要跳过自带的投影遍） */
         val rowHighlighted: List<Boolean> = emptyList(),
+        val rowBackgrounds: List<Long?> = emptyList(),
     )
 
     private fun measureTexts(
@@ -238,14 +241,20 @@ object WatermarkRenderer {
                     maxLines = titleMaxLines,
                 )
             }
-        val lines = enabled.filterNot { it.isTitle }.flatMap { it.bodyLines(dynamic, style) }
+        val body = enabled.filterNot { it.isTitle }.flatMap { it.bodyLines(dynamic, style) }
+        val lines = if (style.layout == "CLASSIC") body.sortedBy {
+            FieldHighlight.background(it.field, style) != null
+        } else body
         val rows = lines.map { line ->
             val text = line.full
             val paint = FieldHighlight.paint(bodyPaint, line.field, style, width.toFloat(), text)
             newLayout(text, if (line.coordinate) fitCoordinate(text, paint, textWidth) else paint, textWidth)
         }
         val rowHighlighted = lines.map { it.field.highlight && FieldHighlight.isSupported(style) }
-        return Texts(title, rows, titlePaint, bodyPaint, pad, blockWidth, corner, rowHighlighted)
+        val backgrounds = if (style.layout == "CLASSIC") lines.map {
+            FieldHighlight.background(it.field, style)
+        } else emptyList()
+        return Texts(title, rows, titlePaint, bodyPaint, pad, blockWidth, corner, rowHighlighted, backgrounds)
     }
 
     /**
@@ -256,35 +265,28 @@ object WatermarkRenderer {
         if (logo == null || logo.isRecycled || logo.width <= 0) 0f
         else (blockW.toFloat() * style.logoSize).coerceIn(1f, blockW.toFloat() * 0.5f)
 
-    /**
-     * 画 logo 容器：白底正方形贴标题栏最左、垂直居中；logo 按原比例 fit 进容器
-     * （内缩 8% 留白，用户需求「非正方形按原比例缩小到刚好放进容器」，不拉伸）。
-     * 标题栏在调用方已 clipPath(圆角)，容器的外侧角自动被模板圆角裁切。
-     */
+    /** 左侧 Logo 等比居中铺满标题高度，透明处沿用标题色。外轮廓由调用方的圆角裁剪保留。 */
     private fun drawLogoBox(canvas: Canvas, box: Float, barH: Float, logo: Bitmap) {
-        if (box <= 1f) return
-        val top = (barH - box) / 2f
-        canvas.drawRect(
-            0f, top, box, top + box,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() },
-        )
-        val avail = box * 0.84f
-        val scale = minOf(avail / logo.width, avail / logo.height)
+        if (box <= 0f || barH <= 0f) return
+        val scale = maxOf(box / logo.width, barH / logo.height)
         val dw = logo.width * scale
         val dh = logo.height * scale
         val dx = (box - dw) / 2f
-        val dy = top + (box - dh) / 2f
+        val dy = (barH - dh) / 2f
+        canvas.save()
+        canvas.clipRect(0f, 0f, box, barH)
         canvas.drawBitmap(
             logo, null, RectF(dx, dy, dx + dw, dy + dh),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
         )
+        canvas.restore()
     }
 
     private fun emptyBlock(): Block = Block(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
 
     /** 字段全关但 logo 开时的退化块：只有一条标题色带 + logo 容器（v0.6.16） */
     private fun logoOnlyBlock(blockW: Int, corner: Float, box: Float, logo: Bitmap, barColor: Long): Block {
-        val h = (box + blockW.toFloat() * 0.02f).toInt().coerceAtLeast(1)
+        val h = box.toInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(blockW, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.save()
@@ -307,7 +309,7 @@ object WatermarkRenderer {
     private fun renderClassic(state: WatermarkState, canvasWidth: Int, dynamic: DynamicValues): Block {
         val style = state.style
         // 品牌 logo（v0.6.16）：容器贴标题条最左，标题让出容器宽（先换行再省略）
-        val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile) else null
+        val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile, transparentDefault = true) else null
         val blockW = (canvasWidth.coerceAtLeast(1) * style.maxWidthRatio).toInt().coerceAtLeast(1)
         val box = logoBoxSize(style, blockW, logo)
         val logoInset = if (box > 0f) box + canvasWidth * style.paddingRatio * 0.5f else 0f
@@ -376,6 +378,15 @@ object WatermarkRenderer {
         }
         // 标题关但有 logo：正文行也必须让开 logo 标题条（否则压在 logo 上）
         if (t.title == null && box > 0f) y = barH + t.pad / 2f
+        var rowY = y
+        drawHighlightBands(t.rows.size, blockHeight, { t.rowBackgrounds[it] }, { index ->
+            val edge = if (index == 0) barH else rowY
+            rowY += t.rows[index].height
+            edge
+        }) { color, start, end ->
+            bgPaint.color = color.toInt()
+            canvas.drawRect(0f, start.toFloat(), t.blockWidth.toFloat(), end.toFloat(), bgPaint)
+        }
         t.rows.forEach { layout ->
             canvas.save()
             canvas.translate(t.pad, y)
@@ -614,10 +625,12 @@ object WatermarkRenderer {
 
     /** 正文行描述：label=已翻译标签（CJK 才走两端对齐）；value=值列布局（悬挂缩进在值列）；
      *  natural=非 CJK 标签时"标签：值"整行自然布局 */
-    private data class LRow(val label: String, val value: StaticLayout, val natural: StaticLayout?)
+    private data class LRow(val label: String, val value: StaticLayout, val natural: StaticLayout?, val background: Long? = null)
 
     /** 马克卡片条目：普通文字行或底部输入条（互斥） */
-    private data class MEntry(val row: LRow?, val noteBar: Boolean = false)
+    private data class MEntry(val row: LRow?, val note: WatermarkField? = null) {
+        val noteBar get() = note != null
+    }
 
     private val TIME_PATTERNS = listOf(
         "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd",
@@ -778,7 +791,11 @@ object WatermarkRenderer {
         line: BodyLine, bodyPaint: TextPaint, style: WatermarkStyle, w: Float, valueW: Int, naturalW: Int,
     ): LRow {
         val label = line.label
-        val base = FieldHighlight.paint(bodyPaint, line.field, style, w, line.value)
+        val background = FieldHighlight.background(line.field, style, line.coordinate)
+        val manual = line.field.highlight && line.field.highlightPreset == FieldHighlight.BACKGROUND
+        val base = if (background != null && !manual) TextPaint(bodyPaint).apply {
+            color = android.graphics.Color.WHITE
+        } else FieldHighlight.paint(bodyPaint, line.field, style, w, line.value)
         val paint = if (line.coordinate) fitCoordinate(line.value, base, valueW) else base
         // 原版实测：正文折行行距比单行行盒高约 0.005w（多行值第二行起生效）
         val value = newLayout(line.value, paint, valueW, lineSpacingExtra = w * 0.005f)
@@ -786,12 +803,39 @@ object WatermarkRenderer {
             val text = line.full
             newLayout(text, if (line.coordinate) fitCoordinate(text, base, naturalW) else base, naturalW)
         } else null
-        return LRow(label, value, natural)
+        return LRow(label, value, natural, background)
+    }
+
+    /** 背景行已稳定排序至底部，先画连续色块，再绘制整张卡片的文字。 */
+    private fun drawCardBands(
+        canvas: Canvas, rows: List<LRow>, firstY: Float, top: Float, gap: Float, bg: Paint,
+    ) {
+        var y = firstY
+        drawHighlightBands(rows.size, canvas.height, { rows[it].background }, { index ->
+            val row = rows[index]
+            val edge = if (index == 0) top else y - gap / 2f
+            y += (row.natural ?: row.value).height + gap
+            edge
+        }) { color, start, end ->
+            bg.color = color.toInt()
+            canvas.drawRect(0f, start.toFloat(), canvas.width.toFloat(), end.toFloat(), bg)
+        }
+    }
+
+    private fun cardLabelPaint(row: LRow?, bodyPaint: TextPaint): TextPaint {
+        val color = row?.background ?: return bodyPaint
+        return TextPaint(bodyPaint).apply {
+            clearShadowLayer()
+            this.color = FieldHighlight.foreground(color)
+        }
     }
 
     /** 今日·工作：蓝标题条（左圆点+居中标题）+ 半透明浅色正文、深色文字、标签两端对齐 */
     private fun renderTodayCard(state: WatermarkState, canvasWidth: Int, dynamic: DynamicValues): Block {
-        val style = state.style
+        // 已保存的旧默认蓝同步更新，保留用户自选色。
+        val style = if (state.style.titleBgColor == 0xFF6697E4) {
+            state.style.copy(titleBgColor = com.engcamera.data.TODAY_CARD_BLUE)
+        } else state.style
         val w = canvasWidth.coerceAtLeast(1).toFloat()
         val blockW = (w * style.maxWidthRatio).toInt().coerceAtLeast(1)
         // 实测（1272，对齐今日水印相机 3.0.520 真机预览）：卡 756（0.594）、标题条 89（0.070）、
@@ -820,7 +864,7 @@ object WatermarkRenderer {
         val titleText = enabled.firstOrNull { it.isTitle }?.let { displayText(it, dynamic, style) } ?: ""
         val hasBar = titleText.isNotBlank()
         // 品牌 logo（v0.6.16）：容器贴标题条最左，标题区=剩余宽度，居中（先换行再省略）
-        val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile) else null
+        val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile, transparentDefault = true) else null
         val box = logoBoxSize(style, blockW, logo)
         // 原版实测：圆点徽标存在时标题居中区让出圆点列（居中中心右移 0.00865w）
         val dotInset = if (style.recDot && box <= 0f && hasBar) w * 0.0173f else 0f
@@ -836,9 +880,12 @@ object WatermarkRenderer {
         val valueX = padL + labelCell + colonW
         val valueW = (blockW - valueX - padR).toInt().coerceAtLeast(1)
         val naturalW = (blockW - padL - padR).toInt().coerceAtLeast(1)
-        val rows = enabled.filterNot { it.isTitle }.flatMap { it.bodyLines(dynamic, style) }.map {
-            cardLine(it, bodyPaint, style, w, valueW, naturalW)
-        }
+        // 纯数字日期和时间的字面比汉字窄，单独校正宽度。
+        val numberPaint = TextPaint(bodyPaint).apply { textScaleX = 0.96f }
+        val rows = enabled.filterNot { it.isTitle }.flatMap { it.bodyLines(dynamic, style) }.map { line ->
+            val numeric = line.value.all { it in '0'..'9' || it in ".:-/ " }
+            cardLine(line, if (numeric) numberPaint else bodyPaint, style, w, valueW, naturalW)
+        }.sortedBy { it.background != null }
         if (title == null && rows.isEmpty()) {
             if (box > 0f && logo != null) return logoOnlyBlock(blockW, corner, box, logo, style.titleBgColor)
             return emptyBlock()
@@ -876,7 +923,9 @@ object WatermarkRenderer {
         bg.color = withOpacity(style.bodyBgColor, style.bgOpacity).toInt()
         canvas.drawRect(0f, top, blockW.toFloat(), blockH.toFloat(), bg)
         var y = top + padV
+        drawCardBands(canvas, rows, y, top, rowGap, bg)
         rows.forEachIndexed { i, row ->
+            val labelPaint = cardLabelPaint(row, bodyPaint)
             when {
                 row.natural != null -> {
                     canvas.save(); canvas.translate(padL, y); row.natural.draw(canvas); canvas.restore()
@@ -888,10 +937,10 @@ object WatermarkRenderer {
                 }
                 else -> {
                     val baseline = y + row.value.getLineBaseline(0)
-                    if (!drawJustifiedLabel(canvas, row.label, bodyPaint, padL, baseline, labelCell)) {
-                        canvas.drawText(row.label, padL, baseline, bodyPaint)
+                    if (!drawJustifiedLabel(canvas, row.label, labelPaint, padL, baseline, labelCell)) {
+                        canvas.drawText(row.label, padL, baseline, labelPaint)
                     }
-                    canvas.drawText("：", padL + labelCell, baseline, bodyPaint)
+                    canvas.drawText("：", padL + labelCell, baseline, labelPaint)
                     canvas.save(); canvas.translate(valueX, y); row.value.draw(canvas); canvas.restore()
                     y += row.value.height
                 }
@@ -1608,6 +1657,114 @@ object WatermarkRenderer {
         return Block(bitmap)
     }
 
+    /** 水印-打卡。卡片和文字按参考图宽 1800px 等比缩放。 */
+    private fun renderWaterClock(state: WatermarkState, canvasWidth: Int, dynamic: DynamicValues): Block {
+        val style = state.style
+        val w = canvasWidth.coerceAtLeast(1).toFloat()
+        val unit = w / 1800f
+        val cap = (w * style.wrapWidthRatio.coerceIn(.5f, .94f)).roundToInt().coerceAtLeast(1)
+        val fields = state.fields.filter { it.enabled }
+        val time = fields.firstOrNull { it.type == FieldType.DATETIME }
+        val parts = time?.let { parseTimeParts(it.value.ifBlank { dynamic.time }) }
+        fun paint(size: Float, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size * unit
+            typeface = face
+            color = style.bodyTextColor.toInt()
+            textShadow(w)
+        }
+
+        val rows = mutableListOf<StaticLayout>()
+        fun row(field: WatermarkField, text: String, size: Float, coordinate: Boolean = false) {
+            if (text.isBlank()) return
+            val base = paint(size, TemplateFonts.body).apply { textScaleX = .94f }
+            val p = FieldHighlight.paint(base, field, style, w, text)
+            rows += newLayout(text, if (coordinate) fitCoordinate(text, p, cap) else p,
+                cap, Layout.Alignment.ALIGN_NORMAL, lineSpacingExtra = 5f * unit)
+        }
+
+        if (time != null) {
+            val date = if (parts == null) time.value.ifBlank { dynamic.time } else {
+                val day = if (I18n.isZh()) parts.weekday.replace("星期日", "星期天") else I18n.t(parts.weekday)
+                parts.dateDash.replace('-', '.') + "  " + day
+            }
+            row(time, date, 61f)
+        }
+        for (field in fields) {
+            if (field.type == FieldType.DATETIME || field.type == FieldType.VERIFY) continue
+            for (line in field.bodyLines(dynamic, style)) row(field, line.value, 61f, line.coordinate)
+        }
+        val verify = fields.firstOrNull { it.type == FieldType.VERIFY }?.let {
+            newLayout(it.value.ifBlank { com.engcamera.data.TemplatePresets.WATER_CLOCK_VERIFY },
+                paint(54f, Typeface.SERIF), (cap - 86 * unit).roundToInt().coerceAtLeast(1))
+        }
+        val pad = (12 * unit).roundToInt()
+        val header = if (parts == null) 0f else 350 * unit
+        val gap = 8 * unit
+        fun widthOf(layout: StaticLayout) = (0 until layout.lineCount).maxOf { layout.getLineWidth(it) }
+        val width = maxOf(if (parts == null) 0f else 422 * unit,
+            rows.maxOfOrNull(::widthOf) ?: 0f, verify?.let { widthOf(it) + 86 * unit } ?: 0f)
+        // 用首行可见字形的中心对齐印章，换行和字体回退都不改变对齐方式。
+        val bounds = android.graphics.Rect()
+        val textCenter = verify?.let {
+            val first = it.text.subSequence(0, it.getLineEnd(0)).toString().trim().ifEmpty { "证" }
+            it.paint.getTextBounds(first, 0, first.length, bounds)
+            it.getLineBaseline(0) + bounds.exactCenterY()
+        } ?: 0f
+        val cy = max(37 * unit, textCenter)
+        val textTop = cy - textCenter
+        val height = header + rows.sumOf { it.height } + gap * rows.size +
+            (verify?.let { 31 * unit + max(it.height + textTop, cy + 37 * unit) } ?: 0f)
+        val bitmap = Bitmap.createBitmap((width.roundToInt() + 2 * pad).coerceAtLeast(1),
+            (height.roundToInt() + 2 * pad).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(pad.toFloat(), pad.toFloat())
+        if (parts != null) {
+            canvas.save()
+            canvas.scale(unit, unit)
+            val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1 }
+            val card = RectF(0f, 0f, 422f, 320f)
+            canvas.drawRoundRect(card, 25f, 25f, ink)
+            canvas.save()
+            canvas.clipRect(0f, 0f, 422f, 142f)
+            ink.color = style.accentColor.toInt()
+            canvas.drawRoundRect(card, 25f, 25f, ink)
+            canvas.restore()
+            ink.textAlign = Paint.Align.CENTER
+            ink.color = -1
+            ink.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            ink.textSize = 80f
+            ink.letterSpacing = .07f
+            canvas.drawText("打卡记录", 210f, 101f, ink)
+            ink.color = 0xFF1B375E.toInt()
+            ink.typeface = TemplateFonts.clock
+            ink.textSize = 132f
+            ink.letterSpacing = 0f
+            ink.textScaleX = 326f / ink.measureText(parts.hm)
+            canvas.drawText(parts.hm, 200f, 275f, ink)
+            canvas.restore()
+            canvas.translate(0f, header)
+        }
+        for (layout in rows) {
+            layout.draw(canvas)
+            canvas.translate(0f, layout.height + gap)
+        }
+        if (verify != null) {
+            canvas.translate(0f, 31 * unit)
+            val seal = paint(38f, Typeface.SERIF).apply {
+                this.style = Paint.Style.STROKE
+                strokeWidth = 2 * unit
+            }
+            canvas.drawCircle(37 * unit, cy, 34 * unit, seal)
+            canvas.drawCircle(37 * unit, cy, 30 * unit, seal)
+            seal.style = Paint.Style.FILL
+            seal.getTextBounds("证", 0, 1, bounds)
+            canvas.drawText("证", 37 * unit - bounds.exactCenterX(), cy - bounds.exactCenterY(), seal)
+            canvas.translate(86 * unit, textTop)
+            verify.draw(canvas)
+        }
+        return Block(bitmap, pad, pad)
+    }
+
     /** 今日-打卡3。以参考照片宽 1260px 为基准，时分分列在画面中轴两边。 */
     private fun renderTodayClock3(state: WatermarkState, canvasWidth: Int, dynamic: DynamicValues): Block {
         val style = state.style
@@ -1716,7 +1873,7 @@ object WatermarkRenderer {
         val titleText = enabled.firstOrNull { it.isTitle }?.let { displayText(it, dynamic, style) } ?: ""
         val hasBar = titleText.isNotBlank()
         // 品牌 logo（v0.6.16）：容器贴标题条最左，标题区=剩余宽度，居中（先换行再省略）
-        val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile) else null
+        val logo = if (state.logoEnabled) com.engcamera.util.BrandLogo.current(state.logoFile, transparentDefault = true) else null
         val box = logoBoxSize(style, blockW, logo)
         // 有 logo：容器右侧起排；无 logo：保持原内缩（工作白给强调方块让位，其余满宽居中）
         val titleX = if (box > 0f) box + w * 0.006f
@@ -1759,14 +1916,19 @@ object WatermarkRenderer {
                         )
                     }
                 }
-                f.type == FieldType.CUSTOM && !lightBody -> entries += MEntry(null, noteBar = true)
+                f.type == FieldType.CUSTOM && !lightBody && FieldHighlight.background(f, style) == null ->
+                    entries += MEntry(null, note = f)
                 else -> f.bodyLines(dynamic, style).forEach { line ->
                     entries += MEntry(cardLine(line, bodyPaint, style, w, valueW, naturalW))
                 }
             }
         }
         // 施工单位输入条永远置底（字段被用户调序也不上浮）
-        val ordered = entries.filterNot { it.noteBar } + entries.filter { it.noteBar }
+        val ordered = entries.sortedBy { when {
+            it.row?.background != null -> 2
+            it.noteBar -> 1
+            else -> 0
+        } }
         val rows = ordered.mapNotNull { it.row }
         if (title == null && rows.isEmpty() && ordered.none { it.noteBar }) {
             if (box > 0f && logo != null) return logoOnlyBlock(blockW, corner, box, logo, style.titleBgColor)
@@ -1774,11 +1936,11 @@ object WatermarkRenderer {
         }
         val noteBarH = w * 0.0505f
         val gapNoteBar = w * 0.008f
-        val hasNoteBar = ordered.any { it.noteBar }
+        val noteCount = ordered.count { it.noteBar }
         // 输入条通栏贴卡片底（参考实测）；无输入条时末行下留 24/1920 底部内边距
         val bodyH = padTop + rows.sumOf { (it.natural ?: it.value).height } +
             rowGap * (rows.size - 1).coerceAtLeast(0) +
-            (if (hasNoteBar) gapNoteBar + noteBarH else w * 0.0125f)
+            noteCount * (gapNoteBar + noteBarH) + (if (ordered.lastOrNull()?.noteBar == true) 0f else w * 0.0125f)
         val blockH = (actualBarH + bodyH).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(blockW, blockH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -1812,6 +1974,16 @@ object WatermarkRenderer {
         var rowIdx = 0
         ordered.forEach { entry ->
             val row = entry.row
+            // 马克·工程的普通输入条在高亮区之前，使用实际排版后的 y 作为色块起点。
+            if (row?.background != null && (rowIdx == 0 || rows[rowIdx - 1].background == null)) {
+                val firstTop = when {
+                    noteCount > 0 -> y
+                    rowIdx == 0 -> top
+                    else -> y - rowGap / 2f
+                }
+                drawCardBands(canvas, rows.subList(rowIdx, rows.size), y, firstTop, rowGap, bg)
+            }
+            val labelPaint = cardLabelPaint(row, bodyPaint)
             when {
                 entry.noteBar -> {
                     // 通栏输入条：accent 20% 底、标签两端对齐、空白显示占位文本（白 65%）
@@ -1823,7 +1995,7 @@ object WatermarkRenderer {
                             color = ((0x33L shl 24) or (accent and 0x00FFFFFFL)).toInt()
                         },
                     )
-                    val noteField = enabled.firstOrNull { it.type == FieldType.CUSTOM }
+                    val noteField = entry.note
                     val noteValue = noteField?.value.orEmpty()
                     val placeholder = noteValue.isBlank()
                     // 字段高亮（v0.6.66）：已填写的施工单位条换高亮画笔；占位提示保持模板原样
@@ -1862,10 +2034,10 @@ object WatermarkRenderer {
                 row != null -> {
                     val baseline = y + row.value.getLineBaseline(0)
                     if (row.label.isNotEmpty()) {
-                        if (!drawJustifiedLabel(canvas, row.label, bodyPaint, padL, baseline, labelCell)) {
-                            canvas.drawText(row.label, padL, baseline, bodyPaint)
+                        if (!drawJustifiedLabel(canvas, row.label, labelPaint, padL, baseline, labelCell)) {
+                            canvas.drawText(row.label, padL, baseline, labelPaint)
                         }
-                        canvas.drawText("：", padL + labelCell, baseline, bodyPaint)
+                        canvas.drawText("：", padL + labelCell, baseline, labelPaint)
                         canvas.save(); canvas.translate(valueX, y); row.value.draw(canvas); canvas.restore()
                     } else {
                         // 无标签行（日期行）从字段位（左缘）起排，不是值列（用户反馈 2026-10-31）
@@ -2080,8 +2252,7 @@ object WatermarkRenderer {
 
         // ---- 文案 ----
         // 黄块标题=副标题字段（v0.6.51，用户需求 2026-12-01）：留空回落默认文案「执勤巡逻」；
-        // 字段关闭只隐藏文字，色块/下划线/箭头带保留（标题块是模板固有设计，与网页模板
-        // data-f 只标文字的约定一致）。右侧「工作记录」是标题字段（PROJECT_NAME）
+        // 字段关闭只隐藏文字，色块/下划线/箭头带保留（标题块是模板固有设计）。右侧「工作记录」是标题字段（PROJECT_NAME）
         val subtitleField = state.fields.firstOrNull { it.type == FieldType.SUBTITLE }
         var titleText = subtitleField?.takeIf { it.enabled }
             ?.let { displayText(it, dynamic, style).ifBlank { DEFAULT_PATROL_TITLE } }
@@ -2243,7 +2414,7 @@ object WatermarkRenderer {
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = style.bodyBgColor.toInt() },
         )
         // 黄色标题块 + 贯通下划线（同色，参考图两处黄色完全一致）。
-        // 标题块属模板固有设计（与网页模板 data-f 只标文字同理）：副标题字段关掉只隐藏文字，
+        // 标题块属模板固有设计：副标题字段关掉只隐藏文字，
         // 色块/下划线保留，版面骨架不变
         canvas.drawRect(boxL, boxT, boxR, boxB, Paint().apply { color = yellow })
         canvas.drawRect(boxL, ulT, ulR, boxB, Paint().apply { color = yellow })
@@ -3131,6 +3302,7 @@ object WatermarkRenderer {
             com.engcamera.util.BottomMarks.drawBottomCorner(
                 canvas, canvasW, canvasH,
                 code = code.takeIf { state.antiFake },
+                codeScale = state.codeScale,
                 badgeImage = badge,
                 rollDeg = roll,
                 line1 = state.brandBadgeLine1,

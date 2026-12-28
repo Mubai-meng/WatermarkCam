@@ -58,7 +58,8 @@ class WatermarkRepository(private val context: Context) {
     private val backMirrorKey = booleanPreferencesKey("back_mirror")
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val templatesKey = stringPreferencesKey("templates_v1") // 用户导入的水印模板
-    private val templateOrderKey = stringPreferencesKey("template_order_v1")
+    private val legacyTemplateOrderKey = stringPreferencesKey("template_order_v1")
+    private val templateOrderKey = stringPreferencesKey("template_order_v2")
     private val deletableMigratedKey = booleanPreferencesKey("deletable_migrated_v1")
     /** v0.6.68：图片水印位置从「相对水印块」改为「画面绝对坐标」的一次性迁移 */
     private val imageAbsPosMigratedKey = booleanPreferencesKey("image_abs_pos_migrated_v1")
@@ -561,10 +562,16 @@ class WatermarkRepository(private val context: Context) {
             val imported = templatePrefs[templatesKey]?.let { raw ->
                 runCatching { json.decodeFromString<List<WatermarkTemplate>>(raw) }.getOrNull()
             }.orEmpty()
-            val savedOrder = templatePrefs[templateOrderKey]?.let { raw ->
-                runCatching { json.decodeFromString<List<String>>(raw) }.getOrNull()
-            }.orEmpty()
+            fun decodeOrder(raw: String) = runCatching { json.decodeFromString<List<String>>(raw) }.getOrNull()
+            val savedOrder = templatePrefs[templateOrderKey]?.let(::decodeOrder)
+                ?: legacyTemplateOrder(templatePrefs[legacyTemplateOrderKey]?.let(::decodeOrder).orEmpty())
             _orderedTemplates.value = templatesInSavedOrder(TemplatePresets.all + imported, savedOrder)
+            // 退役模板仅换布局，保留工程字段和拍摄设置。
+            val availableIds = _orderedTemplates.value.mapTo(mutableSetOf()) { it.id }
+            _state.value = _state.value.withAvailableTemplate(availableIds)
+            _projects.value = _projects.value.copy(projects = _projects.value.projects.map {
+                it.copy(state = it.state.withAvailableTemplate(availableIds))
+            })
             WatermarkTemplates.resolver = { id -> _orderedTemplates.value.firstOrNull { it.id == id } }
             // 一次性迁移：deletable 标志（旧数据按类型规则：仅 NOTE/CUSTOM 可删），覆盖所有工作槽位
             if (context.appDataStore.data.first()[deletableMigratedKey] != true) {

@@ -194,7 +194,7 @@ class CameraEngine(
 
     private fun videoOption(tier: QualityTier, stream: Size, fps: Int?): VideoQuality {
         // 当前档以 CameraX 实际裁切为准（编码器可能额外要求 8/16 像素对齐）。
-        val crop = if (tier.id == videoQuality.quality) videoCapture?.resolutionInfo?.cropRect else null
+        val crop = if (tier.id == (if (videoCompatibilityMode) 1 else videoQuality.quality)) videoCapture?.resolutionInfo?.cropRect else null
         val (width, height) = crop?.let { it.width() to it.height() }
             ?: frameRatio.croppedSize(stream.width, stream.height)
         return VideoQuality(
@@ -408,6 +408,15 @@ class CameraEngine(
     var selectedLensId: String? = null
     var frontCamera: Boolean = false
 
+    // 自动模式保留 null 选择器，界面和跨镜头变焦按实际绑定的镜头定位。
+    val activeBackLensIndex: Int
+        get() {
+            if (frontCamera) return -1
+            val id = runCatching { camera?.cameraInfo?.let { Camera2CameraInfo.from(it).cameraId } }
+                .getOrNull() ?: selectedLensId
+            return backLenses.indexOfFirst { it.cameraId == id }
+        }
+
     fun init(onReady: () -> Unit, onError: (Throwable) -> Unit) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener(
@@ -533,8 +542,11 @@ class CameraEngine(
             }
             .build()
 
-    private fun createVideo(native4x3: Boolean): VideoCapture<Recorder> {
-        val quality = qualityConst(videoQuality)
+    var videoCompatibilityMode = false
+        private set
+
+    private fun createVideo(native4x3: Boolean, safeMode: Boolean): VideoCapture<Recorder> {
+        val quality = if (safeMode && videoQuality.quality >= 3) Quality.HD else qualityConst(videoQuality)
         val recorder = Recorder.Builder().apply {
             if (native4x3) {
                 // 优先同档 4:3；不能为了满足比例静默降到低清档。
@@ -554,22 +566,34 @@ class CameraEngine(
         videoMode: Boolean,
         analyzer: ImageAnalysis.Analyzer?,
         force: Boolean = false,
+        previewTimeouts: Int = 0,
     ): Boolean {
         val p = provider ?: return false
         val ratio = frameRatio
         val displayRotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
         val viewportRatio = Rational(ratio.portraitWidth, ratio.portraitHeight)
-        val scan = !videoMode && analyzer != null
+        val recovery = previewRecovery(videoMode, previewTimeouts)
+        val scan = !videoMode && analyzer != null && !recovery.skipAnalysis
         val output = if (videoMode) videoQuality.preferenceKey else "photo:${photoQuality?.preferenceKey}"
-        val bindKey = "$frontCamera|$selectedLensId|$output|$ratio|$displayRotation|$scan"
+        val bindKey = "$frontCamera|$selectedLensId|$output|$ratio|$displayRotation|$scan|$recovery"
         if (!force && bindKey == lastBindKey && camera != null) return true
         meteringFactory = previewView.meteringPointFactory
 
-        fun attempt(plan: CameraStreamPlan): Camera? {
+        fun attempt(plan: CameraStreamPlan, safeVideo: Boolean): Camera? {
             var analysis: ImageAnalysis? = null
             return try {
                 p.unbindAll()
-                val preview = Preview.Builder().setResolutionSelector(resolution4x3(plan.native4x3)).build()
+                val previewSelector = if (recovery.smallPreview || safeVideo) {
+                    ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                        .setResolutionStrategy(ResolutionStrategy(
+                            Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                        )).build()
+                } else resolution4x3(plan.native4x3)
+                // Let CameraX choose a compatible preview size on first timeout.
+                val preview = Preview.Builder().apply {
+                    if (previewTimeouts != 1 || safeVideo) setResolutionSelector(previewSelector)
+                }.build()
                 preview.setSurfaceProvider(previewView.surfaceProvider)
                 val group = UseCaseGroup.Builder().addUseCase(preview)
                 val capture = if (plan.video) null else ImageCapture.Builder()
@@ -579,7 +603,7 @@ class CameraEngine(
                         it.targetRotation = targetRotation
                         group.addUseCase(it)
                     }
-                val video = if (plan.video) createVideo(plan.native4x3).also(group::addUseCase) else null
+                val video = if (plan.video) createVideo(plan.native4x3, safeVideo).also(group::addUseCase) else null
                 if (plan.analysis && analyzer != null) {
                     val exec = analysisExecutor
                         ?: Executors.newSingleThreadExecutor().also { analysisExecutor = it }
@@ -609,8 +633,13 @@ class CameraEngine(
                         )
                     }
                 }
+                val id = runCatching { Camera2CameraInfo.from(bound.cameraInfo).cameraId }.getOrNull()
+                Log.i(TAG, "bound lens=$id retry=$previewTimeouts plan=$plan " +
+                    "preview=${preview.resolutionInfo?.resolution} jpeg=${capture?.resolutionInfo?.resolution} " +
+                    "video=${video?.resolutionInfo?.resolution}")
                 imageCapture = capture
                 videoCapture = video
+                videoCompatibilityMode = safeVideo && videoQuality.quality >= 3
                 bound
             } catch (e: Exception) {
                 analysis?.clearAnalyzer()
@@ -621,7 +650,12 @@ class CameraEngine(
 
         imageCapture = null
         videoCapture = null
-        camera = cameraStreamPlans(ratio, videoMode, scan).firstNotNullOfOrNull(::attempt)
+        val safeVideo = videoMode && previewTimeouts >= 2
+        camera = cameraStreamPlans(ratio, videoMode, scan, previewTimeouts)
+            .firstNotNullOfOrNull { attempt(it, safeVideo) }
+        if (camera == null && videoMode && !safeVideo) {
+            camera = attempt(CameraStreamPlan(video = true), safeVideo = true)
+        }
         lastBindKey = if (camera != null) bindKey else null
         observeZoom()
         // 新相机会话不会继承上一会话的 CaptureRequestOptions，绑定后重发防抖/电子屏优化参数
@@ -809,7 +843,7 @@ class CameraEngine(
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    exception.printStackTrace()
+                    Log.e(TAG, "JPEG capture failed: ${exception.imageCaptureError}", exception)
                     onResult(false)
                 }
             },

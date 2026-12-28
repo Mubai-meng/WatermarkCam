@@ -2,6 +2,7 @@ package com.engcamera.util
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -163,6 +164,7 @@ object BottomMarks {
         // 仅扩展底栏测量时使用，不改变普通角标的字号与定位。
         measureWidth: ((Float) -> Unit)? = null,
         codeWidthLimit: Float = Float.POSITIVE_INFINITY,
+        codeScale: Float = 1f,
     ): Float {
         val hasCode = !code.isNullOrBlank()
         val hasBadge = badgeEnabled
@@ -199,7 +201,8 @@ object BottomMarks {
         // 同一把画笔负责字高、避让和最终绘制。非目标模板保留原画笔和角标。
         // 防伪行固定用 AntiCounterfeit.stripPaint（系统默认粗体 + 紧凑横缩）：
         // 标准成片该行不是模板字体（noto_sc_badge 会更宽更高，导致「防伪」起始左偏）。
-        val codePaint = AntiCounterfeit.stripPaint(w)
+        // 上游防伪码大小滑杆通过 codeScale 缩放字号；模板固定字体不作用于防伪行。
+        val codePaint = AntiCounterfeit.stripPaint(w).apply { textSize *= codeScale }
         val badgeHeight = if (hasBadge) {
             if (badgeImage != null) {
                 drawImageBadge(canvas, anchorX, anchorY, badgeImage, code.orEmpty(), w, badgeScale, codePaint, measureWidth)
@@ -222,7 +225,7 @@ object BottomMarks {
         canvas.restore()
         // 仅导航码的避让距离使用固定行高。品牌与防伪文字仍按实测墨迹绘制。
         // 否则先算指纹时的占位码与成片实码字高可能差一两像素，反过来改变采样位置。
-        val occupied = badgeHeight + if (hasCode) AntiCounterfeit.stripTextSize(w) else 0f
+        val occupied = badgeHeight + if (hasCode) codePaint.textSize else 0f
         return occupied + AntiCounterfeit.stripBottomInset(if (norm % 180 == 0) h else w)
     }
 
@@ -384,6 +387,22 @@ object BottomMarks {
         return w * (BADGE_CODE_GAP_RATIO + L1_L2_GAP_RATIO) + (pillH + l2InkH) / 2f + l1InkH
     }
 
+    private data class OuterShadow(val mask: Bitmap, val dx: Int, val dy: Int)
+    private val shadows = java.util.WeakHashMap<Bitmap, OuterShadow>()
+
+    // 角标源图只读。按源尺寸模糊一次，预览和成片按相同比例缩放阴影。
+    private fun outerShadow(source: Bitmap): OuterShadow = synchronized(shadows) {
+        shadows.getOrPut(source) {
+            val offset = IntArray(2)
+            val paint = Paint().apply {
+                val radius = (maxOf(source.width, source.height) * 0.016f).coerceAtLeast(0.5f)
+                maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.OUTER)
+            }
+            val mask = source.extractAlpha(paint, offset)
+            OuterShadow(mask, offset[0], offset[1])
+        }
+    }
+
     /**
      * 原版「今」字定制字标（1920×2560 真机实测 59×57px 墨迹框，平顶人字头、无「丶」）：
      * 三段填充多边形 + 橙黄小横条替代原本的点，按 [s = 墨高/57] 等比缩放。
@@ -476,9 +495,15 @@ object BottomMarks {
         }
         val badgeBottom = codeInkTop - if (code.isNotBlank()) w * BADGE_CODE_GAP_RATIO else 0f
         val dst = RectF(right - iw, badgeBottom - ih, right, badgeBottom)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            setShadowLayer(w * 0.004f, w * 0.001f, w * 0.0015f, 0x99000000.toInt())
-        }
+        // 只给透明度蒙版着黑色，不对彩色图调用 setShadowLayer，避免同色重影。
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val shadow = outerShadow(bmp)
+        val left = dst.left + shadow.dx * scale
+        val top = dst.top + shadow.dy * scale
+        val bounds = RectF(left, top, left + shadow.mask.width * scale, top + shadow.mask.height * scale)
+        paint.color = 0x38000000
+        canvas.drawBitmap(shadow.mask, null, bounds, paint)
+        paint.alpha = 255
         canvas.drawBitmap(bmp, null, dst, paint)
         return ih + if (code.isNotBlank()) w * BADGE_CODE_GAP_RATIO else 0f
     }

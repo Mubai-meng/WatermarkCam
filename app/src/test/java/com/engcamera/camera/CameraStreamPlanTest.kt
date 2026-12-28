@@ -66,4 +66,28 @@ class CameraStreamPlanTest {
             assertFalse(plans.last().sharedViewport)
         }
     }
+
+    @Test
+    fun onlyPhotoTimeoutsReducePreviewLoad() {
+        assertEquals(PreviewRecovery(false, false), previewRecovery(false, 0))
+        assertEquals(PreviewRecovery(true, false), previewRecovery(false, 1))
+        assertEquals(PreviewRecovery(true, true), previewRecovery(false, 2))
+        assertEquals(PreviewRecovery(false, false), previewRecovery(true, 2))
+    }
+
+    @Test
+    fun previewIsBoundedEvenOnLargeHeapDevices() {
+        assertEquals(1, previewSampleSize(4096, 3072))
+        assertEquals(1, previewSampleSize(4000, 3000))
+        assertEquals(2, previewSampleSize(7008, 5256))
+        assertEquals(2, previewSampleSize(5256, 7008))
+        assertEquals(2, previewSampleSize(4096, 4096))
+        assertEquals(4, previewSampleSize(12000, 9000))
+    }
+
+    @Test
+    fun videoTimeoutRelaxesNativeAspectWithoutDroppingViewport() {
+        val plans = cameraStreamPlans(FrameRatio.STANDARD, true, true, timeouts = 1)
+        assertEquals(listOf(CameraStreamPlan(video = true)), plans)
+    }
 }

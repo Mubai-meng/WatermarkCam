@@ -5,7 +5,10 @@ package com.engcamera.data
  * 原生 15 款：WatermarkRenderer 按 style.layout 绘制，拍照零额外开销；
  * 网页 2 款：完整 HTML/CSS，WebView 离线渲染成位图（导入的用户模板同机制）。
  */
+const val TODAY_CARD_BLUE = 0xFF3C6BBB
+
 object TemplatePresets {
+    const val WATER_CLOCK_VERIFY = "水印相机已确保时间不可篡改"
 
     private val stdFields = listOf(
         TemplateFieldDef(FieldType.PROJECT_NAME, "工作名称", isTitle = true, defaultValue = "工作施工记录"),
@@ -121,7 +124,7 @@ object TemplatePresets {
                 copy(
                     maxWidthRatio = 0.594f,
                     cornerRatio = 0.0126f,
-                    titleBgColor = 0xFF6697E4,
+                    titleBgColor = TODAY_CARD_BLUE,
                     titleTextColor = 0xFFFFFFFF,
                     bodyBgColor = 0xFFFFFFFF,
                     bgOpacity = 58,
@@ -390,6 +393,25 @@ object TemplatePresets {
             options = listOf(
                 TemplateOptionDef("accentColor", "打卡配色", "color"),
                 TemplateOptionDef("bodyTextColor", "文字颜色", "color"),
+            ),
+        ),
+        WatermarkTemplate(
+            id = "water_clock",
+            name = "水印-打卡",
+            style = style("WATER_CLOCK") {
+                copy(accentColor = 0xFF19B3EA, bodyTextColor = 0xFFFFFFFF, addressDotSep = true)
+            },
+            fields = listOf(
+                TemplateFieldDef(FieldType.DATETIME, "时间"),
+                TemplateFieldDef(FieldType.LOCATION, "地点"),
+                TemplateFieldDef(FieldType.VERIFY, "验证文字", defaultValue = WATER_CLOCK_VERIFY),
+            ),
+            anchorX = 0f,
+            anchorY = 1f,
+            options = listOf(
+                TemplateOptionDef("accentColor", "打卡配色", "color"),
+                TemplateOptionDef("bodyTextColor", "文字颜色", "color"),
+                TemplateOptionDef("wrapWidthRatio", "水印宽度", "slider", 0.5f, 1f),
             ),
         ),
         WatermarkTemplate(

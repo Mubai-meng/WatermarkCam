@@ -1,5 +1,6 @@
 package com.engcamera.editor
 
+import com.engcamera.data.antiFakeScaleRange
 import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
@@ -157,6 +158,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
 
     // ---------- v0.6.16 防伪码 ----------
 
+    fun setAntiFakeScale(scale: Float) {
+        repo.update(persist = false) { it.copy(antiFakeScale = scale.coerceIn(antiFakeScaleRange)) }
+        scheduleScalarPersist()
+    }
+
     fun setAntiFake(on: Boolean) = repo.update { it.copy(antiFake = on) }
 
     /**
@@ -172,7 +178,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
 
     // ---------- v0.6.16 品牌 logo（4 款工作模板标题栏） ----------
 
-    fun setLogoEnabled(on: Boolean) = repo.update { it.copy(logoEnabled = on) }
+    fun setLogoEnabled(on: Boolean) = repo.update { it.withLogoEnabled(on) }
 
     /**
      * 选图存盘并启用 logo。一次原子更新完成三件事：换文件、开开关、
@@ -186,11 +192,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
                 com.engcamera.util.BrandLogo.save(ctx, uri)
             } ?: return@launch
             repo.update {
-                it.copy(
-                    logoFile = name,
-                    logoEnabled = true,
-                    style = it.style.copy(recDot = false),
-                )
+                it.withLogoEnabled(true, name)
             }
             if (old.isNotBlank() && old != name) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -200,9 +202,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
         }
     }
 
-    /** 重置 logo：回默认 app 图标并关闭开关（记录点不自动回开） */
+    /** 重置 logo：回默认 app 图标并关闭开关，支持记录点的模板同步恢复记录点 */
     fun resetLogo() = repo.update {
-        it.copy(logoFile = "", logoEnabled = false)
+        it.withLogoEnabled(false, "")
     }
 
     /** 当前生效 logo 位图（UI 缩略图用） */
@@ -212,6 +214,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
     // ---------- v0.6.31 右下角品牌角标（Issue #5） ----------
 
     /** 品牌角标开关（默认开：内置默认文字角标） */
+    fun setOnlineBadge(key: String) {
+        if (key in com.engcamera.util.OnlineBadges.current.value) {
+            repo.update { it.copy(brandBadgeFile = key, brandBadge = true) }
+        }
+    }
+
     fun setBrandBadge(on: Boolean) = repo.update { it.copy(brandBadge = on) }
 
     /**
@@ -658,3 +666,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
     }
 
 }
+
+/** 经典工程蓝和今日·工程的记录点与 Logo 共用标题左侧位置。 */
+internal fun WatermarkState.withLogoEnabled(on: Boolean, file: String = logoFile): WatermarkState =
+    copy(
+        logoEnabled = on,
+        logoFile = file,
+        style = when (style.layout) {
+            "CLASSIC", "TODAY_CARD" -> style.copy(recDot = !on)
+            else -> style
+        },
+    )

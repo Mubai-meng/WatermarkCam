@@ -110,7 +110,7 @@ data class WatermarkField(
      * → 液态玻璃第 1 个预设），所以每款模板的预设数保持一致。
      */
     val highlight: Boolean = false,
-    /** 高亮预设编号（0..PRESET_COUNT-1） */
+    /** 高亮预设编号（0..4 通用，5 工程背景） */
     val highlightPreset: Int = 0,
     /** 字号倍率微调；-1 = 跟随预设，>0 = 用户拉杆值 */
     val highlightScale: Float = -1f,
@@ -319,6 +319,8 @@ data class WatermarkState(
      * 属用户主动选择（编辑器对话框里会写明）。
      */
     val antiFakeCode: String = "",
+    /** 防伪码字号倍率，独立于品牌角标大小。 */
+    val antiFakeScale: Float = 1f,
     // ---- v0.6.16 品牌 logo（4 款工作模板标题栏左侧；默认关=不显示）----
     val logoEnabled: Boolean = false,
     /** 自定义 logo 文件名（空=用 app 图标；实际文件在 filesDir/brand_logo/ 下） */
@@ -331,7 +333,7 @@ data class WatermarkState(
      */
     val brandBadge: Boolean = true,
     /**
-     * 外部导入的角标图片文件名（空 = 内置默认文字角标「今日水印 / 相机 真实可验」，
+     * 在线角标键 online:编号 或外部导入的角标图片文件名（空 = 内置默认文字角标「今日水印 / 相机 真实可验」，
      * 代码绘制不打包图片；实际文件在 filesDir/brand_badge/ 下）。
      */
     val brandBadgeFile: String = "",
@@ -352,6 +354,11 @@ data class WatermarkState(
     /** 照片的第十个位置。保留原锚点给录像及旧版模板，旧工作默认在图内。 */
     val photoFooter: Boolean = false,
 )
+
+internal val antiFakeScaleRange = 0.4f..2f
+internal val WatermarkState.codeScale: Float
+    get() = if (antiFakeScale.isFinite()) antiFakeScale.coerceIn(antiFakeScaleRange) else 1f
+
 
 /**
  * 标注文字模板记忆（v0.6.43，用户需求 2026-11-23）：下次添加文字时默认用这套

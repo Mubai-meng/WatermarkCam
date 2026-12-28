@@ -1,5 +1,8 @@
 package com.engcamera.editor
 
+import com.engcamera.data.codeScale
+import com.engcamera.data.antiFakeScaleRange
+import com.engcamera.ui.ScrollingTextField
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -171,6 +174,7 @@ import com.engcamera.ui.theme.LocalAppDarkTheme
 import com.engcamera.watermark.WatermarkRenderer
 import kotlin.math.roundToInt
 import com.engcamera.i18n.I18n
+import com.engcamera.util.OnlineBadges
 
 /** 水印编辑器（计划书 3.4）：字段增删、启用禁用、拖动排序、重力开关，修改即时保存。
  *
@@ -1115,6 +1119,8 @@ fun EditorScreen(
 
     if (showAntiFakeDialog) {
         AntiFakeDialog(
+            codeScale = state.codeScale,
+            onCodeScaleChange = vm::setAntiFakeScale,
             manualCode = state.antiFakeCode,
             antiFakeOn = state.antiFake,
             badgeEnabled = state.brandBadge,
@@ -1138,6 +1144,7 @@ fun EditorScreen(
             onAntiFakeEnabledChange = { vm.setAntiFake(it) },
             // 品牌角标：即时生效，不走「确定」提交（与 LogoRow 同款交互）
             onBadgeEnabledChange = { vm.setBrandBadge(it) },
+            onPickOnline = vm::setOnlineBadge,
             onPickBadge = { uri -> vm.setBrandBadgeImage(uri) },
             onResetBadge = { vm.resetBrandBadgeImage() },
             onLine1Change = { vm.setBrandBadgeLine1(it) },
@@ -1208,6 +1215,8 @@ private fun AntiFakeRow(
  */
 @Composable
 private fun AntiFakeDialog(
+    codeScale: Float,
+    onCodeScaleChange: (Float) -> Unit,
     manualCode: String,
     antiFakeOn: Boolean,
     badgeEnabled: Boolean,
@@ -1220,6 +1229,7 @@ private fun AntiFakeDialog(
     onAutoGenerate: () -> Unit,
     onAntiFakeEnabledChange: (Boolean) -> Unit,
     onBadgeEnabledChange: (Boolean) -> Unit,
+    onPickOnline: (String) -> Unit,
     onPickBadge: (android.net.Uri) -> Unit,
     onResetBadge: () -> Unit,
     onLine1Change: (String) -> Unit,
@@ -1235,8 +1245,25 @@ private fun AntiFakeDialog(
     val badgePickLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri -> if (uri != null) onPickBadge(uri) }
-    // 位图随 badgeFile 变化重建（选图后立刻换缩略图）
-    val badgeBmp = remember(badgeFile) {
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) {
+        BadgePicker(
+            selected = badgeFile,
+            onDismiss = { choosing = false },
+            onSelect = { key ->
+                choosing = false
+                onPickOnline(key)
+            },
+            onLocal = {
+                choosing = false
+                badgePickLauncher.launch(
+                    androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+        )
+    }
+    val online by OnlineBadges.current.collectAsState()
+    val badgeBmp = remember(badgeFile, online) {
         com.engcamera.util.BrandBadgeImage.current(badgeFile)
     }
     // 选了图片就把文字抽屉收起来（v0.6.42）：「编辑文字」按钮同时隐藏，
@@ -1278,10 +1305,18 @@ private fun AntiFakeDialog(
                     )
                     Text(I18n.t("留空自动生成。手填码仅供显示，带批注的照片不参与校验。"),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    SizeSliderRow(
+                        label = I18n.t("防伪码大小"),
+                        value = codeScale,
+                        range = antiFakeScaleRange,
+                        onValueChange = onCodeScaleChange,
+                    )
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 FieldSwitch(I18n.t("品牌角标"), I18n.t(when {
                     !badgeEnabled -> "未启用"
+                    OnlineBadges.isOnline(badgeFile) && badgeBmp == null -> "在线角标不可用，暂用文字角标"
+                    OnlineBadges.isOnline(badgeFile) -> "已使用在线角标"
                     badgeFile.isNotBlank() -> "已使用自定义图片"
                     badgeLine1.isNotBlank() || badgeLine2.isNotBlank() || badgePill.isNotBlank() -> "已使用自定义文字"
                     else -> "使用默认角标"
@@ -1314,13 +1349,7 @@ private fun AntiFakeDialog(
                         }
                         // 选图
                         TextButton(
-                            onClick = {
-                                badgePickLauncher.launch(
-                                    androidx.activity.result.PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                    ),
-                                )
-                            },
+                            onClick = { choosing = true },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                         ) {
                             // 有自定义图就显示缩略图，否则只显示按钮文字
@@ -1330,9 +1359,9 @@ private fun AntiFakeDialog(
                                     contentDescription = null,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(32.dp, 24.dp)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(Color.White),
+                                        .background(Color(0xFF323740)),
                                 )
                                 Spacer(Modifier.width(4.dp))
                             }
@@ -1376,7 +1405,7 @@ private fun AntiFakeDialog(
                         // 若抽屉还开着就会出现"没有入口却显示着输入框"的错乱状态
                         Disclosure(textExpanded && badgeFile.isBlank()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(
+                                ScrollingTextField(
                                     value = badgeLine1,
                                     onValueChange = onLine1Change,
                                     label = { Text(I18n.t("第一行（默认：{d}）").replace("{d}", com.engcamera.util.BottomMarks.DEFAULT_LINE1)) },
@@ -1384,7 +1413,7 @@ private fun AntiFakeDialog(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(
+                                ScrollingTextField(
                                     value = badgeLine2,
                                     onValueChange = onLine2Change,
                                     label = { Text(I18n.t("第二行（默认：{d}）").replace("{d}", com.engcamera.util.BottomMarks.DEFAULT_LINE2)) },
@@ -1392,7 +1421,7 @@ private fun AntiFakeDialog(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(
+                                ScrollingTextField(
                                     value = badgePill,
                                     onValueChange = onPillChange,
                                     label = { Text(I18n.t("角标文字（默认：{d}）").replace("{d}", com.engcamera.util.BottomMarks.DEFAULT_PILL)) },
@@ -1524,7 +1553,9 @@ private fun FieldRow(
             } else I18n.t(if (continuousLocation) "持续定位（可点此处手动编辑）" else "自动定位（可点此处手动编辑）")
             FieldType.COUNT -> I18n.t("每次拍照自动 +1")
             FieldType.WEATHER -> I18n.t("自动获取天气（可手动填写）")
-            FieldType.VERIFY -> I18n.t("默认：已验证照片真实性")
+            FieldType.VERIFY -> if (style.layout == "WATER_CLOCK") {
+                "默认：" + com.engcamera.data.TemplatePresets.WATER_CLOCK_VERIFY
+            } else I18n.t("默认：已验证照片真实性")
             FieldType.SUBTITLE -> I18n.t("默认：执勤巡逻")
             FieldType.IMAGE -> I18n.t("未选择图片")
             else -> I18n.t("未填写")
@@ -2077,7 +2108,8 @@ val isTextNote = field.type == FieldType.NOTE || field.type == FieldType.CUSTOM
                             else -> "内容"
                         })) },
                         placeholder = when {
-                            isVerify -> {{ Text(I18n.t("已验证照片真实性")) }}
+                            isVerify -> {{ Text(if (templateStyle.layout == "WATER_CLOCK")
+                                com.engcamera.data.TemplatePresets.WATER_CLOCK_VERIFY else I18n.t("已验证照片真实性")) }}
                             isSubtitle -> {{ Text(I18n.t("执勤巡逻")) }}
                             isWeather -> {{ Text(I18n.t("拍照时自动获取")) }}
                             else -> null

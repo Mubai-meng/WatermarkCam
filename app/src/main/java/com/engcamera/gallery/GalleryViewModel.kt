@@ -2,6 +2,8 @@ package com.engcamera.gallery
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.engcamera.EngCameraApp
@@ -16,6 +18,7 @@ internal data class GalleryState(
     val error: Boolean = false,
     val selecting: Boolean = false,
     val selected: Set<Uri> = emptySet(),
+    val mediaWritePermission: MediaWritePermission? = null,
     val toast: String? = null,
     val copying: Pair<Int, Int>? = null,
 ) {
@@ -130,20 +133,92 @@ internal class GalleryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun message(text: String?) = _state.update { it.copy(toast = text) }
 
-    fun deleteDirect(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            val failed =
-                withContext(Dispatchers.IO) {
-                    val resolver = getApplication<Application>().contentResolver
-                    uris.filter { uri ->
-                        runCatching { resolver.delete(uri, null, null) }.getOrDefault(0) == 0
+    private var mediaWriteJob: Job? = null
+    private var grant: CompletableDeferred<Boolean>? = null
+
+    fun permissionLaunched() = _state.update { it.copy(mediaWritePermission = null) }
+
+    fun resumeMediaWrite(ok: Boolean) {
+        grant?.complete(ok)
+    }
+
+    private suspend fun awaitGrant(request: MediaWritePermission): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        grant = result
+        _state.update { it.copy(mediaWritePermission = request) }
+        return try { result.await() } finally { grant = null }
+    }
+
+    fun rename(files: List<RenameFile>) {
+        if (mediaWriteJob?.isActive == true) return
+        val app = getApplication<Application>()
+        mediaWriteJob = viewModelScope.launch {
+            var count = 0
+            try {
+                if (Build.VERSION.SDK_INT < 29 &&
+                    app.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                    !awaitGrant(MediaWritePermission(null))) return@launch
+
+                for ((index, file) in files.withIndex()) {
+                    suspend fun write() = withContext(Dispatchers.IO) { file.applyTo(app) }
+                    val ok = try {
+                        write()
+                    } catch (e: SecurityException) {
+                        val sender = when {
+                            Build.VERSION.SDK_INT >= 30 -> MediaStore.createWriteRequest(
+                                app.contentResolver, files.drop(index).take(2000).map { it.item.uri }
+                            ).intentSender
+                            Build.VERSION.SDK_INT == 29 && e is android.app.RecoverableSecurityException ->
+                                e.userAction.actionIntent.intentSender
+                            else -> throw e
+                        }
+                        if (!awaitGrant(MediaWritePermission(sender))) break
+                        write()
                     }
+                    if (ok) count++
                 }
-            if (failed.isEmpty()) clearSelection()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Report partial completion even if a provider stops the batch.
+            } finally {
+                if (count == files.size) clearSelection()
+                message(if (count == files.size) I18n.t("重命名完成") else
+                    I18n.t("有 {n} 项未按指定名称重命名，请检查权限或重名文件")
+                        .replace("{n}", (files.size - count).toString()))
+                refresh(galleryAccess(app), force = true)
+            }
+        }
+    }
+    fun deleteDirect(uris: List<Uri>) {
+        if (uris.isEmpty() || mediaWriteJob?.isActive == true) return
+        mediaWriteJob = viewModelScope.launch {
+            val resolver = getApplication<Application>().contentResolver
+            var deleted = 0
+            for (uri in uris) {
+                suspend fun remove() = withContext(Dispatchers.IO) { resolver.delete(uri, null, null) > 0 }
+                try {
+                    val ok = try {
+                        remove()
+                    } catch (e: SecurityException) {
+                        // Android 10 grants access to a single item. Retry only that item, once.
+                        if (Build.VERSION.SDK_INT != 29 || e !is android.app.RecoverableSecurityException) throw e
+                        if (!awaitGrant(MediaWritePermission(e.userAction.actionIntent.intentSender))) break
+                        remove()
+                    }
+                    if (ok) deleted++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("Gallery", "Delete failed", e)
+                }
+            }
+            val failed = uris.size - deleted
+            if (failed == 0) clearSelection()
             message(
-                if (failed.isEmpty()) I18n.t("已删除 {n} 项").replace("{n}", "${uris.size}")
-                else I18n.t("有 {n} 项删除失败").replace("{n}", "${failed.size}")
+                if (failed == 0) I18n.t("已删除 {n} 项").replace("{n}", "${uris.size}")
+                else I18n.t("有 {n} 项删除失败").replace("{n}", failed.toString())
             )
             refresh(galleryAccess(getApplication()), force = true)
         }
