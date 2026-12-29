@@ -18,8 +18,8 @@ android {
         applicationId = "com.engcamera"
         minSdk = 24
         targetSdk = 36
-        versionCode = 420
-        versionName = "0.9.13"
+        versionCode = 423
+        versionName = "1.0.0"
 
         // 自 v0.6.87 起只打 64 位包：仅保留 arm64-v8a 原生库，不再打包 32 位 / x86
         ndk {

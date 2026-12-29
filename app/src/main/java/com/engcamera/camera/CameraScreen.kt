@@ -1141,8 +1141,6 @@ fun CameraScreen(
                             ui = ui,
                             onMenu = { showSettings = true },
                             onFlash = { showFlashMenu = true },
-                            onVerify = { vm.showToast(I18n.t("照片验真功能暂未接入")) },
-                            onVip = { vm.showToast(I18n.t("VIP 会员功能暂未接入")) },
                             onSwitchCamera = { vm.flipCamera() },
                         )
                     } else
@@ -1610,7 +1608,7 @@ fun CameraScreen(
                 onDismiss = { showProjectGroups = false },
             )
 
-            // 今日水印风格：水印选择面板（团队水印 / 我的水印）＋ 编辑水印面板（Phase 2/3）
+            // 今日水印风格：水印选择面板（我的水印）＋ 编辑水印面板（Phase 2/3）
             // 注：此处已在内层相机 Box 之外，todayHome / openEditorPanel 不可见，按同口径重算
             val wmTodayHome = !ui.annotating && !ui.confirming && !ui.collageMode && !ui.screenSaver
             val wmOpenFullEditor: () -> Unit = {
@@ -1632,15 +1630,12 @@ fun CameraScreen(
                 visible = showWatermarkSheet && wmTodayHome,
                 templates = wmTemplates,
                 currentTemplateId = effective.templateId,
-                projects = projectGroups,
                 onSelectTemplate = { vm.applyWatermarkTemplate(it) },
-                onSelectProject = { vm.selectProject(it) },
                 // 「编辑」不再关掉水印列表：编辑水印叠加在水印选择面板之上（返回/完成 回到列表）
                 onEdit = { showEditWatermarkSheet = true },
                 onShare = { vm.showToast(I18n.t("分享水印功能暂未接入")) },
                 onBrandClick = { vm.showToast(I18n.t("品牌图库暂未接入")) },
                 onClear = { vm.disableAllWatermarkFields() },
-                onFeatured = { vm.showToast(I18n.t("精选模板暂未接入")) },
                 onDismiss = wmCloseAllSheets,
             )
             // 今日水印风格「编辑水印」（操作逻辑对齐真机；字段编辑/新增/防伪码与原生编辑器共用同一套对话框）
@@ -1666,10 +1661,6 @@ fun CameraScreen(
                 onStyleBodyBgColor = { vm.setWatermarkBodyBgColor(it) },
                 onStyleRecDotColor = { vm.setWatermarkRecDotColor(it) },
                 onRestoreStyle = { vm.restoreWatermarkStyle(it) },
-                onSetTeam = {
-                    showEditWatermarkSheet = false
-                    showProjectGroups = true
-                },
                 onHelp = { vm.showToast(I18n.t("请到 GitHub 仓库提 Issue 反馈")) },
                 onExitAll = wmCloseAllSheets,
                 onDismiss = { showEditWatermarkSheet = false },

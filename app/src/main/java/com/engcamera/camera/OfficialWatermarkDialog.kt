@@ -1,6 +1,5 @@
 package com.engcamera.camera
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -36,9 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -117,7 +112,6 @@ internal fun OfficialWatermarkDialog(
                             selected = selected == OfficialWatermarkStyle.OFF_PERSONAL,
                             onClick = { onSelect(OfficialWatermarkStyle.OFF_PERSONAL) },
                             modifier = Modifier.weight(1f),
-                            badge = { VipBadge() },
                         ) {
                             Icon(
                                 Icons.Default.Block,
@@ -144,7 +138,6 @@ internal fun OfficialWatermarkDialog(
                             selected = selected == OfficialWatermarkStyle.OFF_TEAM,
                             onClick = { onSelect(OfficialWatermarkStyle.OFF_TEAM) },
                             modifier = Modifier.weight(1f),
-                            badge = { TeamBadge() },
                         ) {
                             Icon(
                                 Icons.Default.Block,
@@ -277,7 +270,6 @@ private fun OfficialStyleCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    badge: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     @Composable
@@ -295,7 +287,6 @@ private fun OfficialStyleCard(
                 verticalArrangement = Arrangement.Center,
                 content = content,
             )
-            if (badge != null) badge()
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -314,57 +305,5 @@ private fun OfficialStyleCard(
         } else {
             Body()
         }
-    }
-}
-
-/** 第一张卡片右上角橙色 VIP 角标 */
-@Composable
-private fun BoxScope.VipBadge() {
-    Text(
-        "VIP",
-        color = Color.White,
-        fontSize = fixedSp(9f),
-        lineHeight = fixedSp(11f),
-        fontWeight = FontWeight.Bold,
-        fontStyle = FontStyle.Italic,
-        modifier = Modifier
-            .align(Alignment.TopEnd)
-            .clip(RoundedCornerShape(topEnd = 10.dp, bottomStart = 4.dp))
-            .background(Color(0xFFE8A03C))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-    )
-}
-
-/** 第二张卡片右上角「团队」角标 */
-@Composable
-private fun BoxScope.TeamBadge() {
-    Row(
-        Modifier
-            .align(Alignment.TopEnd)
-            .clip(RoundedCornerShape(topEnd = 10.dp, bottomStart = 4.dp))
-            .background(Color(0xFFFFF3E0))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(8.dp, 6.dp)) {
-            val crown = Path().apply {
-                moveTo(0f, size.height * 0.9f)
-                lineTo(0f, size.height * 0.15f)
-                lineTo(size.width * 0.24f, size.height * 0.48f)
-                lineTo(size.width * 0.5f, 0f)
-                lineTo(size.width * 0.76f, size.height * 0.48f)
-                lineTo(size.width, size.height * 0.15f)
-                lineTo(size.width, size.height * 0.9f)
-                close()
-            }
-            drawPath(crown, Color(0xFFE8A03C), style = Fill)
-        }
-        Text(
-            "团队",
-            color = Color(0xFF7A4E17),
-            fontSize = fixedSp(9f),
-            lineHeight = fixedSp(11f),
-            fontWeight = FontWeight.Bold,
-        )
     }
 }

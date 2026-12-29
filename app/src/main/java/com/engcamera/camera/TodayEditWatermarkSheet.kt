@@ -107,7 +107,7 @@ import kotlin.math.roundToInt
  * 今日水印相机风格「编辑水印」面板（操作逻辑对齐 2026-12-26 真机实测，截图见 ref/device_probe/jinri/）：
  *
  * 结构：叠加在「水印选择面板」之上的编辑层（返回/完成 回到水印列表）。
- * - LIST   编辑水印：右上黑色浮条「设为团队水印 ›」；标题「编辑水印」+ 🔍 + ✕；
+ * - LIST   编辑水印：标题「编辑水印」+ 🔍 + ✕；
  *          字段行（开关 + 标题/副行/状态标签 + 删除 + 右箭头；长按拖动排序；品牌图行右侧缩略图）；
  *          「防伪码&品牌」行（紧贴计数字段下方，无计数字段时在末尾）；
  *          「+ 自定义内容」；「打开原生水印编辑器」；「编辑有困难？联系我们 >」；
@@ -150,7 +150,6 @@ internal fun TodayEditWatermarkSheet(
     onStyleBodyBgColor: (Long) -> Unit,
     onStyleRecDotColor: (Long) -> Unit,
     onRestoreStyle: (WatermarkStyle) -> Unit,
-    onSetTeam: () -> Unit,
     onHelp: () -> Unit,
     onExitAll: () -> Unit,
     onDismiss: () -> Unit,
@@ -208,7 +207,6 @@ internal fun TodayEditWatermarkSheet(
             onOpenAdvanced = onOpenAdvanced,
             onOpenAddField = { showAddField = true },
             onOpenSettings = { view = EwView.SETTINGS },
-            onSetTeam = onSetTeam,
             onHelp = onHelp,
             onDismiss = onDismiss,
         )
@@ -296,7 +294,6 @@ private fun EwListLayer(
     onOpenAdvanced: () -> Unit,
     onOpenAddField: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSetTeam: () -> Unit,
     onHelp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -337,32 +334,6 @@ private fun EwListLayer(
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f),
         ) {
-            // 黑色浮条「设为团队水印 ›」：压在白色面板上沿之外（右上）
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .padding(end = 12.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(tc.promoBarBg)
-                        .clickable(onClick = onSetTeam)
-                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(I18n.t("设为团队水印"), color = Color.White, fontSize = 13.sp)
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
             Column(
                 Modifier
                     .fillMaxWidth()

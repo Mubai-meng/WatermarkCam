@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
@@ -65,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.engcamera.data.FieldType
-import com.engcamera.data.ProjectGroups
 import com.engcamera.data.TemplateBackend
 import com.engcamera.data.WatermarkField
 import com.engcamera.data.WatermarkState
@@ -77,38 +74,30 @@ import kotlin.math.roundToInt
 
 /**
  * 今日水印相机风格「水印选择面板」（Phase 2，底部弹层）：
- * 头部 Ø（关闭全部水印字段）｜团队水印 / 我的水印（选中黑字加粗 + 蓝色下划条）｜✕
+ * 头部 Ø（关闭全部水印字段）｜我的水印（选中黑字加粗 + 蓝色下划条）｜✕
  * 搜索行：搜水印 ＋ 「我的(n)」/ 行业分类 ▾ / 品牌图 chips（横向滑动）
  * 2 列水印卡片网格：选中卡片蓝描边 + 居中「分享」「编辑」浮层胶囊；点卡片即时套用模板。
- *
- * 「团队水印」在本工作里对应既有「工作组」(ProjectGroups)：每组一份完整水印状态。
  * 对标规格见 ref/apk_analysis/UI_SPEC.md §2。
  */
 
 // 配色统一走 TodayPalette.kt 的 todayColors()：浅色对齐原版，暗色随应用主题。
-
-private enum class WmTab { TEAM, MINE }
 
 @Composable
 internal fun TodayWatermarkSheet(
     visible: Boolean,
     templates: List<WatermarkTemplate>,
     currentTemplateId: String,
-    projects: ProjectGroups,
     onSelectTemplate: (String) -> Unit,
-    onSelectProject: (String) -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
     onBrandClick: () -> Unit,
     onClear: () -> Unit,
-    onFeatured: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
     val tc = todayColors()
     BackHandler(onBack = onDismiss)
 
-    var tab by remember { mutableStateOf(WmTab.MINE) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf<String?>(null) }
@@ -181,9 +170,7 @@ internal fun TodayWatermarkSheet(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WmTabItem(I18n.t("团队水印"), selected = tab == WmTab.TEAM) { tab = WmTab.TEAM }
-                    Spacer(Modifier.width(34.dp))
-                    WmTabItem(I18n.t("我的水印"), selected = tab == WmTab.MINE) { tab = WmTab.MINE }
+                    WmTabItem(I18n.t("我的水印"), selected = true) {}
                 }
                 Box(
                     Modifier
@@ -201,251 +188,175 @@ internal fun TodayWatermarkSheet(
                 }
             }
 
-            // ---- 搜索 / 分类行（仅「我的水印」）----
-            if (tab == WmTab.MINE) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp)
-                        .height(38.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (searchOpen) {
-                        Row(
-                            Modifier
-                                .width(196.dp)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(tc.chipBg)
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                tint = tc.subInk,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        I18n.t("搜水印，行业/公司/品牌"),
-                                        color = tc.muted,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = tc.ink, fontSize = 13.sp),
-                                    cursorBrush = SolidColor(tc.sheetBlue),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            if (query.isNotEmpty()) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = I18n.t("清空"),
-                                    tint = tc.subInk,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .clickable { query = "" },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            I18n.t("取消"),
-                            color = tc.subInk,
-                            fontSize = 14.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    searchOpen = false
-                                    query = ""
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+            // ---- 搜索 / 分类行 ----
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp)
+                    .height(38.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (searchOpen) {
+                    Row(
+                        Modifier
+                            .width(196.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(tc.chipBg)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = tc.subInk,
+                            modifier = Modifier.size(18.dp),
                         )
-                    } else {
-                        Row(
-                            Modifier
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(1.dp, tc.border, RoundedCornerShape(6.dp))
-                                .clickable { searchOpen = true }
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                tint = tc.subInk,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(I18n.t("搜水印"), color = tc.ink, fontSize = 14.sp)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            WmChip(
-                                text = I18n.t("我的") + "(${templates.size})",
-                                active = category == null,
-                                onClick = { category = null },
-                            )
-                            Box {
-                                WmChip(
-                                    text = category ?: I18n.t("行业模板"),
-                                    active = category != null,
-                                    trailingDropdown = true,
-                                    onClick = { categoryMenu = true },
+                        Spacer(Modifier.width(6.dp))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    I18n.t("搜水印，行业/公司/品牌"),
+                                    color = tc.muted,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                DropdownMenu(
-                                    expanded = categoryMenu,
-                                    onDismissRequest = { categoryMenu = false },
-                                ) {
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = tc.ink, fontSize = 13.sp),
+                                cursorBrush = SolidColor(tc.sheetBlue),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (query.isNotEmpty()) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = I18n.t("清空"),
+                                tint = tc.subInk,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .clickable { query = "" },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        I18n.t("取消"),
+                        color = tc.subInk,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                searchOpen = false
+                                query = ""
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                } else {
+                    Row(
+                        Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, tc.border, RoundedCornerShape(6.dp))
+                            .clickable { searchOpen = true }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = tc.subInk,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(I18n.t("搜水印"), color = tc.ink, fontSize = 14.sp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WmChip(
+                            text = I18n.t("我的") + "(${templates.size})",
+                            active = category == null,
+                            onClick = { category = null },
+                        )
+                        Box {
+                            WmChip(
+                                text = category ?: I18n.t("行业模板"),
+                                active = category != null,
+                                trailingDropdown = true,
+                                onClick = { categoryMenu = true },
+                            )
+                            DropdownMenu(
+                                expanded = categoryMenu,
+                                onDismissRequest = { categoryMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(I18n.t("全部")) },
+                                    onClick = {
+                                        category = null
+                                        categoryMenu = false
+                                    },
+                                )
+                                categories.forEach { c ->
                                     DropdownMenuItem(
-                                        text = { Text(I18n.t("全部")) },
+                                        text = { Text(c) },
                                         onClick = {
-                                            category = null
+                                            category = c
                                             categoryMenu = false
                                         },
                                     )
-                                    categories.forEach { c ->
-                                        DropdownMenuItem(
-                                            text = { Text(c) },
-                                            onClick = {
-                                                category = c
-                                                categoryMenu = false
-                                            },
-                                        )
-                                    }
                                 }
                             }
-                            WmChip(
-                                text = I18n.t("品牌图"),
-                                active = false,
-                                trailingDropdown = true,
-                                onClick = onBrandClick,
-                            )
                         }
+                        WmChip(
+                            text = I18n.t("品牌图"),
+                            active = false,
+                            trailingDropdown = true,
+                            onClick = onBrandClick,
+                        )
                     }
                 }
             }
 
             // ---- 网格 ----
-            when (tab) {
-                WmTab.MINE -> {
-                    if (filtered.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Text(I18n.t("没有找到匹配的水印"), color = tc.subInk, fontSize = 14.sp)
-                        }
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            state = mineGrid,
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(filtered, key = { it.id }) { tpl ->
-                                WmCard(
-                                    name = I18n.t(tpl.name),
-                                    selected = tpl.id == currentTemplateId,
-                                    onClick = { onSelectTemplate(tpl.id) },
-                                    onEdit = onEdit,
-                                    onShare = onShare,
-                                ) {
-                                    WmTemplateThumb(tpl)
-                                }
-                            }
-                        }
-                    }
+            if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text(I18n.t("没有找到匹配的水印"), color = tc.subInk, fontSize = 14.sp)
                 }
-
-                WmTab.TEAM -> {
-                    val entries = projects.projects
-                    if (entries.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Text(I18n.t("还没有团队水印"), color = tc.subInk, fontSize = 14.sp)
-                        }
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(entries, key = { it.id }) { entry ->
-                                WmCard(
-                                    name = entry.name,
-                                    selected = entry.id == projects.current,
-                                    onClick = { onSelectProject(entry.id) },
-                                    onEdit = onEdit,
-                                    onShare = null,
-                                ) {
-                                    WmStateThumb(entry.state)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 右下角「精选模板 · 查看 ▶」浮标（带「新」角标）
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp)) {
-            Column(
-                Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tc.promoCardBg)
-                    .border(1.dp, tc.promoCardBorder, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onFeatured),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(I18n.t("精选模板"), color = tc.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tc.promoBarBg)
-                        .padding(start = 8.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    state = mineGrid,
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(I18n.t("查看"), color = Color.White, fontSize = 11.sp)
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp),
-                    )
+                    items(filtered, key = { it.id }) { tpl ->
+                        WmCard(
+                            name = I18n.t(tpl.name),
+                            selected = tpl.id == currentTemplateId,
+                            onClick = { onSelectTemplate(tpl.id) },
+                            onEdit = onEdit,
+                            onShare = onShare,
+                        ) {
+                            WmTemplateThumb(tpl)
+                        }
+                    }
                 }
             }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-4).dp)
-                    .clip(CircleShape)
-                    .background(tc.red)
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-                Text(I18n.t("新"), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            }
         }
+
     }
 }
 

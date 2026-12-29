@@ -69,7 +69,7 @@ import kotlin.math.sin
 /**
  * 今日水印相机风格的主界面组件（顶栏 / 右侧竖排 / 同步水印条 / 快门行 / 底部 tab 栏）。
  * 细节按真机截图逐像素对齐（ref/device_probe/user_cmp/ 与 UI_SPEC.md）：
- *  - 顶栏：蓝色三横+闪电徽章菜单、描边闪电、盾形徽章「照片验真」绿胶囊、浅金底渐变钻石 VIP、取景框切换镜头
+ *  - 顶栏：蓝色三横+闪电徽章菜单、描边闪电、取景框切换镜头
  *  - 右侧：仅选中档位有白圈（其他纯白字无圈无底），从大到小排列；广角 / 微距（小字+2x2格）/ 定位
  *  - 同步条：浅灰圆角条，右块「水印名 + 蓝底双人图标 + ›」整组居中
  *  - 快门行：左 36dp 缩略图 / 中 82dp 粗黑环快门 / 右「印」方框图标（无文字）；两侧距边一致
@@ -83,21 +83,18 @@ private val RailTextShadow = Shadow(Color(0xB3000000), Offset(0f, 1.5f), blurRad
 private val RailChipBg = Color(0x59000000)
 private val RailChipSelectedBg = Color(0x69000000)
 
-/** 顶部工具条：菜单、闪光灯、居中「照片验真」胶囊、右侧 VIP + 切换镜头。 */
+/** 顶部工具条：菜单、闪光灯、切换镜头。 */
 @Composable
 internal fun TodayTopBar(
     ui: CameraUiState,
     onMenu: () -> Unit,
     onFlash: () -> Unit,
-    onVerify: () -> Unit,
-    onVip: () -> Unit,
     onSwitchCamera: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tc = todayColors()
     // 原版实测（1272×2772 @3.6875）：状态栏下内容高 40dp；图标/胶囊中心 cy≈58.2dp（垂直居中）。
-    // 菜单中心 33.8dp、闪光灯 85dp、照片验真胶囊居中 98×28dp、VIP 胶囊 51×19dp（右缘 286.6dp）、
-    // 切换镜头图标 28×29dp（中心 310.9dp）。
+    // 菜单中心 33.8dp、闪光灯 85dp、切换镜头图标 28×29dp（中心 310.9dp）。
     Box(
         modifier
             .fillMaxWidth()
@@ -134,66 +131,13 @@ internal fun TodayTopBar(
                 modifier = Modifier.size(27.dp),
             )
         }
-        // 中：照片验真（浅绿胶囊 + 盾形绿徽章），高 28dp / 宽约 98dp / 字 12sp
-        Row(
-            Modifier
-                .align(Alignment.Center)
-                .offset(x = (-0.8).dp)
-                .height(28.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(tc.greenBg)
-                .clickable(onClick = onVerify)
-                .padding(start = 12.7.dp, end = 5.24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TodayVerifyBadge(Modifier.size(width = 15.73.dp, height = 16.81.dp))
-            Spacer(Modifier.width(5.0.dp))
-            Text(
-                I18n.t("照片验真"),
-                color = tc.green,
-                fontSize = fixedSp(12.5f),
-                fontWeight = FontWeight.W800,
-                letterSpacing = fixedSp(-0.45f),
-            )
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = tc.green,
-                modifier = Modifier
-                    .size(13.dp)
-                    .offset(x = (-1.1).dp),
-            )
-        }
-        // 右：VIP（浅金底胶囊 + 渐变钻石）+ 切换镜头（取景框）
+        // 右：切换镜头（取景框）
         Row(
             Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 12.3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier
-                    .height(19.2.dp)
-                    .clip(RoundedCornerShape(9.6.dp))
-                    .background(tc.goldBg)
-                    .clickable(onClick = onVip)
-                    .padding(start = 0.dp, end = 2.8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TodayVipDiamond(Modifier.size(width = 23.4.dp, height = 19.2.dp))
-                Spacer(Modifier.width(2.4.dp))
-                Text(
-                    "VIP",
-                    style = TextStyle(
-                        color = tc.goldText,
-                        fontSize = fixedSp(15.5f),
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = fixedSp(-1.35f),
-                        lineHeight = fixedSp(15.5f),
-                    ),
-                )
-            }
-            Spacer(Modifier.width(2.dp))
             Box(
                 Modifier
                     .size(44.dp)
@@ -374,112 +318,6 @@ private fun TodayMenuIcon(modifier: Modifier = Modifier) {
             close()
         }
         drawPath(bolt, Color.White)
-    }
-}
-
-/** 「照片验真」盾形徽章：绿色盾牌 + 白色「验」字（按原版 58×62px 轮廓重建）。 */
-@Composable
-private fun TodayVerifyBadge(modifier: Modifier = Modifier) {
-    val green = todayColors().greenSolid
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            // 设计坐标 58 × 62（徽章墨迹外框），等比缩放
-            val w = size.width / 58f
-            val v = size.height / 62f
-            val p = Path().apply {
-                moveTo(28.5f * w, 0f)
-                quadraticTo(12f * w, 1.5f * v, 0.2f * w, 8.2f * v)
-                lineTo(1.6f * w, 40.5f * v)
-                quadraticTo(9f * w, 51f * v, 28.5f * w, 61.6f * v)
-                quadraticTo(48f * w, 51f * v, 56.4f * w, 40.5f * v)
-                lineTo(57.8f * w, 8.2f * v)
-                quadraticTo(45f * w, 1.5f * v, 28.5f * w, 0f)
-                close()
-            }
-            drawPath(p, green)
-        }
-        Text(
-            "验",
-            style = TextStyle(
-                color = Color.White,
-                fontSize = fixedSp(8.8f),
-                lineHeight = fixedSp(10f),
-                fontWeight = FontWeight.Bold,
-            ),
-            modifier = Modifier.offset(x = (-0.3).dp, y = (-0.4).dp),
-        )
-    }
-}
-
-/** VIP 钻石：金色宝石（平顶 + 斜肩 + 底尖）+ 渐变切面 + 白色 V 高光（按原版 79×69px 实测重建）。 */
-@Composable
-private fun TodayVipDiamond(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        // 设计坐标：容器 86.3 × 70.8，宝石墨迹 79 × 69 左上留 (3.3, 0.6)
-        val u = size.width / 86.3f
-        val ox = 3.3f * u
-        val oy = 0.6f * u
-        fun px(x: Float) = ox + x * u
-        fun py(y: Float) = oy + y * u
-        val shape = Path().apply {
-            moveTo(px(20f), py(0.8f))
-            lineTo(px(59f), py(0.8f))
-            lineTo(px(78.5f), py(20f))
-            lineTo(px(40.5f), py(68.5f))
-            lineTo(px(0.8f), py(20.5f))
-            close()
-        }
-        drawPath(
-            shape,
-            Brush.linearGradient(
-                colors = listOf(Color(0xFFFFF3C8), Color(0xFFF8D07E), Color(0xFFEEB552), Color(0xFFE19B36)),
-                start = Offset(px(14f), py(0f)),
-                end = Offset(px(58f), py(69f)),
-            ),
-        )
-        // 顶部台面高光
-        val table = Path().apply {
-            moveTo(px(21f), py(1.6f))
-            lineTo(px(58f), py(1.6f))
-            lineTo(px(67f), py(11f))
-            lineTo(px(13f), py(11.5f))
-            close()
-        }
-        drawPath(table, Color.White.copy(alpha = 0.24f))
-        // 左上切面高光
-        val leftFacet = Path().apply {
-            moveTo(px(0.8f), py(20.5f))
-            lineTo(px(20f), py(0.8f))
-            lineTo(px(13f), py(11.5f))
-            lineTo(px(6.5f), py(20f))
-            close()
-        }
-        drawPath(leftFacet, Color.White.copy(alpha = 0.22f))
-        // 右下缘阴影（深金棕细线）
-        val rim = Path().apply {
-            moveTo(px(78.5f), py(20f))
-            lineTo(px(40.5f), py(68.5f))
-            lineTo(px(0.8f), py(20.5f))
-        }
-        drawPath(rim, Color(0x99C27A1A), style = Stroke(width = 2.0f * u, join = StrokeJoin.Round))
-        // 左上缘高光
-        val hi = Path().apply {
-            moveTo(px(0.8f), py(20.5f))
-            lineTo(px(20f), py(0.8f))
-            lineTo(px(59f), py(0.8f))
-        }
-        drawPath(hi, Color(0x99FFFFFF), style = Stroke(width = 1.6f * u, join = StrokeJoin.Round))
-        // 白色 V（粗圆头笔画）
-        val vPath = Path().apply {
-            moveTo(px(25f), py(18f))
-            lineTo(px(38f), py(36f))
-            lineTo(px(56.5f), py(16.5f))
-        }
-        drawPath(
-            vPath,
-            Color.White,
-            style = Stroke(width = 9.5f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
     }
 }
 
