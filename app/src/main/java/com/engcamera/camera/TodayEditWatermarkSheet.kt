@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +40,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -52,10 +56,13 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +72,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,12 +84,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.engcamera.data.DynamicValues
 import com.engcamera.data.FieldType
 import com.engcamera.data.WatermarkField
 import com.engcamera.data.WatermarkState
 import com.engcamera.data.WatermarkStyle
+import com.engcamera.data.navigationUrl
+import com.engcamera.editor.AddFieldHost
+import com.engcamera.editor.AntiFakeDialogHost
+import com.engcamera.editor.EditorViewModel
+import com.engcamera.editor.FieldEditHost
+import com.engcamera.editor.antiFakeRowState
 import com.engcamera.editor.rememberEditorPreview
+import com.engcamera.editor.summary
 import com.engcamera.i18n.I18n
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -91,34 +108,36 @@ import kotlin.math.roundToInt
  *
  * 结构：叠加在「水印选择面板」之上的编辑层（返回/完成 回到水印列表）。
  * - LIST   编辑水印：右上黑色浮条「设为团队水印 ›」；标题「编辑水印」+ 🔍 + ✕；
- *          字段行（开关 + 名称/值 + 右箭头；品牌图行右侧缩略图+红点）；「+ 自定义内容」；
- *          「编辑有困难？联系我们 >」；底部「设置/另存为」+「完成」。
- * - FIELD  点字段行 → 整页就地编辑（不是弹窗、不是旧编辑器）：← 返回、置顶/高亮开关、
- *          标签块 + 内容输入框（时间/地点/天气留空即用实时值，占位显示实时值）、
- *          「+ 批量添加历史记录」、「保存」。保存时写回内容/高亮/置顶(挪到最前)。
- * - NEW_FIELD 「+ 自定义内容」→ 同一编辑页，标签块可输入标题，保存新增 CUSTOM 字段。
+ *          字段行（开关 + 标题/副行/状态标签 + 删除 + 右箭头；长按拖动排序；品牌图行右侧缩略图）；
+ *          「防伪码&品牌」行（紧贴计数字段下方，无计数字段时在末尾）；
+ *          「+ 自定义内容」；「打开原生水印编辑器」；「编辑有困难？联系我们 >」；
+ *          底部「设置/另存为」+「完成」。
  * - SETTINGS 「设置/另存为」→ 水印设置：两张卡片「改颜色/大小/样式」「另存为新水印(可多个水印快速切换，水印不丢失)」。
  * - STYLE   「改颜色/大小/样式」→ 水印样式设置：取消 | 标题 | 保存；预览；
  *           不透明/半透明/全透明 预设；透明度/调大小/调宽窄 滑杆；
  *           标题文字/正文文字、标题底色/正文底色、记录点颜色。
  *           「取消」回滚到进入前样式，「保存」保留。
- * 图片水印 / 导航二维码 这类非文本字段仍交给完整编辑器（onOpenAdvanced）。
+ *
+ * v0.9.6 收口（用户需求「跟原生水印编辑器同步，显示格式等等也要一致」）：
+ * - 字段行展示口径统一走 [summary]（标题 / 副行 / 实时·自定义·规则·高亮标签 / 缺坐标警告），
+ *   与原生 EditorScreen 的 FieldRow 同一份计算；
+ * - 点任意字段行 → [FieldEditHost]：与原生编辑器共用同一套对话框（文字字段的时间格式/时间步进/
+ *   天气刷新/字段高亮/历史记录/转图片、位置字段的搜索地点/地址层级/经纬度/持续定位、
+ *   导航二维码、图片字段），读写同一个 EditorViewModel / 仓库状态；
+ * - 「+ 自定义内容」→ [AddFieldHost]：与原生「添加字段」同一个对话框（文字 / 图片）；
+ * - 「防伪码&品牌」行与对话框共享 native 的 antiFakeRowState / AntiFakeDialogHost；
+ * - 删除、长按拖动排序、位置+导航二维码成组规则与原生一致。
  */
 
 // 配色统一走 TodayPalette.kt 的 todayColors()：浅色对齐原版，暗色随应用主题。
 
-private enum class EwView { LIST, FIELD, NEW_FIELD, SETTINGS, STYLE }
+private enum class EwView { LIST, SETTINGS, STYLE }
 
 @Composable
 internal fun TodayEditWatermarkSheet(
     visible: Boolean,
     state: WatermarkState,
     dynamic: DynamicValues,
-    onToggleField: (String, Boolean) -> Unit,
-    onSaveFieldEdit: (id: String, value: String, highlight: Boolean, pinTop: Boolean) -> Unit,
-    onAddCustomField: (label: String, value: String, highlight: Boolean, pinTop: Boolean) -> Unit,
-    onToggleLogo: (Boolean) -> Unit,
-    onPickLogo: (android.net.Uri) -> Unit,
     onOpenAdvanced: () -> Unit,
     onSaveAsNew: (String) -> Unit,
     onStyleOverallOpacity: (Int) -> Unit,
@@ -133,27 +152,32 @@ internal fun TodayEditWatermarkSheet(
     onRestoreStyle: (WatermarkStyle) -> Unit,
     onSetTeam: () -> Unit,
     onHelp: () -> Unit,
-    onBulkAdd: () -> Unit,
+    onExitAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
+    // 字段编辑 / 新增 / 防伪码：与原生水印编辑器共用同一个 EditorViewModel 和同一套对话框，
+    // 今日面板只保留自己的列表外观、设置页与样式页。
+    val vm: EditorViewModel = viewModel()
+    val groups by vm.projects.collectAsState()
+    val continuousLocation = groups.currentEntry?.continuousLocation == true
     var view by remember { mutableStateOf(EwView.LIST) }
-    var editingId by remember { mutableStateOf<String?>(null) }
+    var editingField by remember { mutableStateOf<WatermarkField?>(null) }
+    var showAddField by remember { mutableStateOf(false) }
+    var showAntiFakeDialog by remember { mutableStateOf(false) }
     var styleEntry by remember { mutableStateOf<WatermarkStyle?>(null) }
     val logoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) onPickLogo(uri) }
+    ) { uri -> if (uri != null) vm.setLogo(uri) }
 
-    val editingField = editingId?.let { id -> state.fields.firstOrNull { it.id == id } }
-    val curView = if (view == EwView.FIELD && editingField == null) EwView.LIST else view
+    val locationField = state.fields.firstOrNull { it.type == FieldType.LOCATION }
+    val hasNavPoint = remember(locationField, dynamic.navigationFix, state.style) {
+        navigationUrl(locationField, dynamic, state.style) != null
+    }
 
     BackHandler {
-        when (curView) {
+        when (view) {
             EwView.LIST -> onDismiss()
-            EwView.FIELD, EwView.NEW_FIELD -> {
-                editingId = null
-                view = EwView.LIST
-            }
             EwView.SETTINGS -> view = EwView.LIST
             EwView.STYLE -> {
                 styleEntry?.let(onRestoreStyle)
@@ -163,57 +187,30 @@ internal fun TodayEditWatermarkSheet(
         }
     }
 
-    when (curView) {
+    when (view) {
         EwView.LIST -> EwListLayer(
             state = state,
             dynamic = dynamic,
-            onToggleField = onToggleField,
-            onToggleLogo = onToggleLogo,
+            continuousLocation = continuousLocation,
+            hasNavPoint = hasNavPoint,
+            onToggleField = { id, on -> vm.setEnabled(id, on) },
+            onEditField = { f -> editingField = f },
+            onDeleteField = { id -> vm.remove(id) },
+            onMoveField = { from, to -> vm.move(from, to) },
+            onToggleLogo = { vm.setLogoEnabled(it) },
             onPickLogo = {
                 logoPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
             },
+            onOpenAntiFake = { showAntiFakeDialog = true },
+            onToggleMarks = { on -> vm.setMarksEnabled(on) },
             onOpenAdvanced = onOpenAdvanced,
-            onOpenField = { id ->
-                editingId = id
-                view = EwView.FIELD
-            },
-            onOpenNewField = {
-                editingId = null
-                view = EwView.NEW_FIELD
-            },
+            onOpenAddField = { showAddField = true },
             onOpenSettings = { view = EwView.SETTINGS },
             onSetTeam = onSetTeam,
             onHelp = onHelp,
             onDismiss = onDismiss,
-        )
-
-        EwView.FIELD -> EwFieldEditPage(
-            field = editingField,
-            dynamic = dynamic,
-            onBack = {
-                editingId = null
-                view = EwView.LIST
-            },
-            onBulkAdd = onBulkAdd,
-            onSave = { _, value, highlight, pinTop ->
-                val id = editingId
-                if (id != null) onSaveFieldEdit(id, value, highlight, pinTop)
-                editingId = null
-                view = EwView.LIST
-            },
-        )
-
-        EwView.NEW_FIELD -> EwFieldEditPage(
-            field = null,
-            dynamic = dynamic,
-            onBack = { view = EwView.LIST },
-            onBulkAdd = onBulkAdd,
-            onSave = { label, value, highlight, pinTop ->
-                onAddCustomField(label, value, highlight, pinTop)
-                view = EwView.LIST
-            },
         )
 
         EwView.SETTINGS -> EwSettingsPage(
@@ -248,6 +245,36 @@ internal fun TodayEditWatermarkSheet(
             },
         )
     }
+
+    // ---------- 与原生编辑器共用的对话框（字段编辑 / 添加字段 / 防伪码&品牌） ----------
+    FieldEditHost(
+        field = editingField,
+        state = state,
+        dynamic = dynamic,
+        photoValues = null,
+        vm = vm,
+        onClose = { editingField = null },
+        onSaveAndExit = {
+            editingField = null
+            onExitAll()
+        },
+    )
+    AddFieldHost(
+        visible = showAddField,
+        state = state,
+        vm = vm,
+        onDismiss = { showAddField = false },
+        onSaveAndExit = {
+            showAddField = false
+            onExitAll()
+        },
+    )
+    AntiFakeDialogHost(
+        visible = showAntiFakeDialog,
+        state = state,
+        vm = vm,
+        onDismiss = { showAntiFakeDialog = false },
+    )
 }
 
 // ============================== LIST：编辑水印 ==============================
@@ -256,12 +283,18 @@ internal fun TodayEditWatermarkSheet(
 private fun EwListLayer(
     state: WatermarkState,
     dynamic: DynamicValues,
+    continuousLocation: Boolean,
+    hasNavPoint: Boolean,
     onToggleField: (String, Boolean) -> Unit,
+    onEditField: (WatermarkField) -> Unit,
+    onDeleteField: (String) -> Unit,
+    onMoveField: (Int, Int) -> Unit,
     onToggleLogo: (Boolean) -> Unit,
     onPickLogo: () -> Unit,
+    onOpenAntiFake: () -> Unit,
+    onToggleMarks: (Boolean) -> Unit,
     onOpenAdvanced: () -> Unit,
-    onOpenField: (String) -> Unit,
-    onOpenNewField: () -> Unit,
+    onOpenAddField: () -> Unit,
     onOpenSettings: () -> Unit,
     onSetTeam: () -> Unit,
     onHelp: () -> Unit,
@@ -271,10 +304,23 @@ private fun EwListLayer(
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val q = query.trim()
-    val fields = remember(state.fields, q) {
-        if (q.isEmpty()) state.fields
-        else state.fields.filter {
-            it.label.contains(q, ignoreCase = true) || it.value.contains(q, ignoreCase = true)
+
+    // 列表结构与原生编辑器同口径：位置字段与导航二维码绑成一组；无位置字段的导入模板保留独立二维码行。
+    val listState = rememberLazyListState()
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val locationField = state.fields.firstOrNull { it.type == FieldType.LOCATION }
+    val qrField = state.fields.firstOrNull { it.type == FieldType.NAV_QR }
+    val attachedQr = qrField.takeIf { locationField != null }
+    val fieldRows = remember(state.fields, attachedQr) {
+        if (attachedQr == null) state.fields else state.fields.filterNot { it.id == attachedQr.id }
+    }
+    val rows = if (q.isEmpty()) fieldRows else state.fields
+    val fields = remember(rows, q, state.style, hasNavPoint, continuousLocation, state.photoFooter) {
+        if (q.isEmpty()) rows
+        else rows.filter { f ->
+            val s = f.summary(state.style, hasNavPoint, continuousLocation, state.photoFooter)
+            s.title.contains(q, ignoreCase = true) || s.subtitle.contains(q, ignoreCase = true)
         }
     }
 
@@ -424,7 +470,7 @@ private fun EwListLayer(
 
                 Box(Modifier.fillMaxWidth().height(1.dp).background(tc.divider))
 
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
                     if (q.isEmpty()) {
                         item(key = "__logo__") {
                             EwLogoRow(
@@ -436,16 +482,130 @@ private fun EwListLayer(
                             EwDivider()
                         }
                     }
-                    items(fields, key = { it.id }) { field ->
-                        EwFieldRow(
-                            title = ewFieldTitle(field, dynamic),
-                            enabled = field.enabled,
-                            onToggle = { on -> onToggleField(field.id, on) },
-                            onClick = {
-                                if (ewTextEditable(field)) onOpenField(field.id) else onOpenAdvanced()
-                            },
+                    itemsIndexed(fields, key = { _, f -> f.id }) { _, field ->
+                        val isDragging = draggingId == field.id
+                        // pointerInput 的 key 稳定（不随重组重启），闭包里必须经 rememberUpdatedState
+                        // 取最新字段列表；也不能把 fields 放进 key（拖动排序中 move 会改列表，重启手势会断拖）。
+                        val fieldsNow by rememberUpdatedState(state.fields)
+                        val rowsNow by rememberUpdatedState(fieldRows)
+                        val movement = if (isDragging) Modifier.zIndex(1f).graphicsLayer {
+                            translationY = dragOffset
+                            shadowElevation = 8.dp.toPx()
+                        } else Modifier.animateItem(
+                            fadeInSpec = null, placementSpec = androidx.compose.animation.core.tween(160), fadeOutSpec = null,
                         )
-                        EwDivider()
+                        Column(movement) {
+                            val s = field.summary(state.style, hasNavPoint, continuousLocation, state.photoFooter)
+                            EwFieldRow(
+                                title = s.title,
+                                subtitle = s.subtitle,
+                                enabled = field.enabled,
+                                isTitleField = s.isTitleField,
+                                autoTag = s.autoTag,
+                                autoTagCustom = s.autoTagCustom,
+                                highlightTag = s.highlightTag,
+                                warning = s.warning,
+                                elevated = isDragging,
+                                onToggle = { on -> onToggleField(field.id, on) },
+                                onClick = { onEditField(field) },
+                                onDelete = if (field.type != FieldType.NAV_QR && field.deletable) {
+                                    { onDeleteField(field.id) }
+                                } else {
+                                    null
+                                },
+                                leadingIcon = if (field.type == FieldType.NAV_QR) Icons.Default.QrCode2 else null,
+                                modifier = if (q.isNotEmpty() || field.type == FieldType.NAV_QR) {
+                                    Modifier
+                                } else {
+                                    Modifier.pointerInput(field.id, state.fields.size) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                draggingId = field.id
+                                                dragOffset = 0f
+                                            },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                if (draggingId != field.id) return@detectDragGesturesAfterLongPress
+                                                dragOffset += amount.y
+                                                val row = rowsNow.indexOfFirst { it.id == field.id }
+                                                if (row < 0) return@detectDragGesturesAfterLongPress
+                                                val step = if (dragOffset > 0) 1 else -1
+                                                val next = rowsNow.getOrNull(row + step)
+                                                    ?: return@detectDragGesturesAfterLongPress
+                                                if (next.type == FieldType.NAV_QR) return@detectDragGesturesAfterLongPress
+                                                // 只按稳定 id 读相邻项高度，位置与二维码、计数与防伪码都占两行。
+                                                val rowH = listState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == next.id }?.size ?: size.height
+                                                if (rowH <= 0 || abs(dragOffset) < rowH / 2f) {
+                                                    return@detectDragGesturesAfterLongPress
+                                                }
+                                                val from = fieldsNow.indexOfFirst { it.id == field.id }
+                                                var to = fieldsNow.indexOfFirst { it.id == next.id }
+                                                if (from < 0 || to < 0) return@detectDragGesturesAfterLongPress
+                                                if (step > 0 && next.type == FieldType.LOCATION &&
+                                                    fieldsNow.getOrNull(to + 1)?.type == FieldType.NAV_QR
+                                                ) to++
+                                                onMoveField(from, to)
+                                                dragOffset -= step * rowH
+                                            },
+                                            onDragEnd = {
+                                                draggingId = null
+                                                dragOffset = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggingId = null
+                                                dragOffset = 0f
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                            if (q.isEmpty() && field.id == locationField?.id && attachedQr != null) {
+                                val qs = attachedQr.summary(state.style, hasNavPoint, continuousLocation, state.photoFooter)
+                                EwFieldRow(
+                                    title = qs.title,
+                                    subtitle = qs.subtitle,
+                                    enabled = attachedQr.enabled,
+                                    isTitleField = qs.isTitleField,
+                                    autoTag = qs.autoTag,
+                                    autoTagCustom = qs.autoTagCustom,
+                                    highlightTag = qs.highlightTag,
+                                    warning = qs.warning,
+                                    elevated = isDragging,
+                                    onToggle = { on -> onToggleField(attachedQr.id, on) },
+                                    onClick = { onEditField(attachedQr) },
+                                    leadingIcon = Icons.Default.QrCode2,
+                                )
+                            }
+                            // 防伪码入口：紧贴在「计数」字段下方（与原生编辑器一致）
+                            if (q.isEmpty() && field.type == FieldType.COUNT) {
+                                EwAntiFakeRow(
+                                    enabled = state.marksEnabled,
+                                    antiFakeOn = state.antiFake,
+                                    manualCode = state.antiFakeCode,
+                                    badgeEnabled = state.brandBadge,
+                                    watermarkTooHigh = !state.photoFooter && state.anchorY < 0.75f,
+                                    onToggle = onToggleMarks,
+                                    onOpen = onOpenAntiFake,
+                                )
+                            }
+                            EwDivider()
+                        }
+                    }
+                    // 兜底：模板没有「计数」字段时，防伪码入口放列表末尾
+                    if (q.isEmpty() && state.fields.none { it.type == FieldType.COUNT }) {
+                        item(key = "__antifake__") {
+                            EwAntiFakeRow(
+                                enabled = state.marksEnabled,
+                                antiFakeOn = state.antiFake,
+                                manualCode = state.antiFakeCode,
+                                badgeEnabled = state.brandBadge,
+                                watermarkTooHigh = !state.photoFooter && state.anchorY < 0.75f,
+                                onToggle = onToggleMarks,
+                                onOpen = onOpenAntiFake,
+                            )
+                            EwDivider()
+                        }
                     }
                     if (fields.isEmpty() && q.isNotEmpty()) {
                         item(key = "__empty__") {
@@ -458,13 +618,13 @@ private fun EwListLayer(
                         }
                     }
                     if (q.isEmpty()) {
-                        // 「+ 自定义内容」
+                        // 「+ 自定义内容」→ 原生「添加字段」对话框（文字 / 图片）
                         item(key = "__add__") {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(58.dp)
-                                    .clickable(onClick = onOpenNewField)
+                                    .clickable(onClick = onOpenAddField)
                                     .padding(horizontal = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -491,7 +651,7 @@ private fun EwListLayer(
                                 )
                             }
                         }
-                        // 「打开原生水印编辑器」：保留完整编辑器入口（模板选项 / 图片水印 / 导航二维码等）
+                        // 「打开原生水印编辑器」：保留完整编辑器入口（模板选项 / 9 宫格锚点 / 模板导入导出等）
                         item(key = "__native_editor__") {
                             Row(
                                 Modifier
@@ -647,33 +807,95 @@ private fun EwLogoRow(
     }
 }
 
+/**
+ * 今日风格的字段行：开关 + 标题 / 副行 + 状态标签（标题/实时/自定义/规则/高亮）+ 删除 + 右箭头。
+ * 行内容全部来自共享的 [summary]，与原生编辑器 FieldRow 显示口径一致；外层 [modifier] 承载长按拖动。
+ */
 @Composable
 private fun EwFieldRow(
     title: String,
+    subtitle: String,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isTitleField: Boolean = false,
+    autoTag: String? = null,
+    autoTagCustom: Boolean = false,
+    highlightTag: Boolean = false,
+    warning: Boolean = false,
+    elevated: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val tc = todayColors()
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .height(60.dp)
-            .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 8.dp),
+            .background(if (elevated) tc.cardBg else Color.Transparent)
+            .padding(start = 14.dp, end = if (onDelete != null) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Switch(checked = enabled, onCheckedChange = onToggle, colors = ewSwitchColors())
         Spacer(Modifier.width(12.dp))
-        Text(
-            title,
-            color = if (enabled) tc.ink else tc.subInk,
-            fontSize = 16.sp,
-            fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick)
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (leadingIcon != null) {
+                        Icon(
+                            leadingIcon,
+                            contentDescription = null,
+                            tint = if (enabled) tc.sheetBlue else tc.faint,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        title,
+                        color = if (enabled) tc.ink else tc.subInk,
+                        fontSize = 16.sp,
+                        fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isTitleField) EwTag(I18n.t("标题"))
+                    if (autoTag != null) EwTag(autoTag, custom = autoTagCustom)
+                    if (highlightTag) EwTag(I18n.t("高亮"))
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    color = if (warning) tc.red else tc.subInk,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onDelete != null) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = I18n.t("删除字段"),
+                    tint = tc.faint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         Icon(
             Icons.Default.ChevronRight,
             contentDescription = null,
@@ -681,6 +903,50 @@ private fun EwFieldRow(
             modifier = Modifier.size(22.dp),
         )
     }
+}
+
+/** 字段状态小标签（标题 / 实时 / 自定义 / 规则 / 高亮），口径与原生 FieldTag 一致，配色走今日色板。 */
+@Composable
+private fun EwTag(text: String, custom: Boolean = false) {
+    val tc = todayColors()
+    Text(
+        text,
+        color = if (custom) tc.goldText else tc.sheetBlue,
+        fontSize = 10.sp,
+        lineHeight = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .padding(start = 5.dp)
+            .background(if (custom) tc.goldBg else tc.blueBg, RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    )
+}
+
+/**
+ * 「防伪码&品牌」行（今日风格）：文案与警告来自原生共享的 [antiFakeRowState]，
+ * 点开走原生共享的 [AntiFakeDialogHost]。
+ */
+@Composable
+private fun EwAntiFakeRow(
+    enabled: Boolean,
+    antiFakeOn: Boolean,
+    manualCode: String,
+    badgeEnabled: Boolean,
+    watermarkTooHigh: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+) {
+    val s = antiFakeRowState(enabled, antiFakeOn, manualCode, badgeEnabled, watermarkTooHigh)
+    EwFieldRow(
+        title = I18n.t("防伪码&品牌"),
+        subtitle = s.subtitle,
+        enabled = enabled,
+        onToggle = onToggle,
+        onClick = onOpen,
+        warning = s.warning,
+        leadingIcon = Icons.Default.VerifiedUser,
+    )
 }
 
 @Composable
@@ -696,209 +962,6 @@ private fun EwDivider() {
             .height(1.dp)
             .background(tc.divider),
     )
-}
-
-// ============================== FIELD / NEW_FIELD：就地字段编辑页 ==============================
-
-@Composable
-private fun EwFieldEditPage(
-    field: WatermarkField?,
-    dynamic: DynamicValues,
-    onBack: () -> Unit,
-    onBulkAdd: () -> Unit,
-    onSave: (label: String, value: String, highlight: Boolean, pinTop: Boolean) -> Unit,
-) {
-    val tc = todayColors()
-    val isNew = field == null
-    var label by remember(field?.id) { mutableStateOf(field?.label ?: "") }
-    var text by remember(field?.id) { mutableStateOf(field?.value ?: "") }
-    var highlight by remember(field?.id) { mutableStateOf(field?.highlight ?: false) }
-    var pinTop by remember(field?.id) { mutableStateOf(false) }
-
-    val liveHint = when (field?.type) {
-        FieldType.DATETIME -> dynamic.time
-        FieldType.LOCATION -> dynamic.location
-        FieldType.WEATHER -> dynamic.weather
-        else -> null
-    }
-    val placeholder = liveHint?.takeIf { it.isNotBlank() } ?: I18n.t("请输入内容")
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(tc.sheetBg)
-            .statusBarsPadding()
-            .imePadding(),
-    ) {
-        // 顶部：← 返回 | 置顶 / 高亮 开关
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .padding(start = 4.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = I18n.t("返回"),
-                    tint = tc.ink,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(I18n.t("置顶"), color = tc.ink, fontSize = 15.sp)
-            Spacer(Modifier.width(6.dp))
-            Switch(checked = pinTop, onCheckedChange = { pinTop = it }, colors = ewSwitchColors())
-            Spacer(Modifier.width(14.dp))
-            Text(I18n.t("高亮"), color = tc.ink, fontSize = 15.sp)
-            Spacer(Modifier.width(6.dp))
-            Switch(checked = highlight, onCheckedChange = { highlight = it }, colors = ewSwitchColors())
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(tc.divider))
-
-        // 标签块 + 内容输入框
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .height(46.dp)
-                    .widthIn(min = 86.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(tc.fieldBg)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isNew) {
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (label.isEmpty()) {
-                            Text(I18n.t("标题"), color = tc.muted, fontSize = 16.sp)
-                        }
-                        BasicTextField(
-                            value = label,
-                            onValueChange = { label = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = tc.ink, fontSize = 16.sp),
-                            cursorBrush = SolidColor(tc.sheetBlue),
-                            modifier = Modifier.widthIn(min = 56.dp),
-                        )
-                    }
-                } else {
-                    Text(
-                        field!!.label,
-                        color = tc.ink,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Row(
-                Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(tc.fieldBg)
-                    .padding(start = 12.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) {
-                        Text(
-                            placeholder,
-                            color = tc.muted,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = tc.ink, fontSize = 16.sp),
-                        cursorBrush = SolidColor(tc.sheetBlue),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (text.isNotEmpty()) {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(tc.faint)
-                            .clickable { text = "" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = I18n.t("清空"),
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
-            }
-        }
-        if (liveHint != null) {
-            Text(
-                I18n.t("留空 = 自动使用实时拍摄值"),
-                color = tc.subInk,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(start = 16.dp, top = 6.dp),
-            )
-        }
-
-        // 「+ 批量添加历史记录」
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onBulkAdd)
-                .padding(top = 22.dp, bottom = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Add,
-                    contentDescription = null,
-                    tint = tc.sheetBlue,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(I18n.t("批量添加历史记录"), color = tc.sheetBlue, fontSize = 17.sp)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(I18n.t("支持上传Excel，自动匹配填写"), color = tc.subInk, fontSize = 14.sp)
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        // 底部「保存」
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
-                .height(46.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(tc.sheetBlueSolid)
-                .clickable { onSave(label.trim(), text.trim(), highlight, pinTop) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(I18n.t("保存"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        }
-    }
 }
 
 // ============================== SETTINGS：水印设置 ==============================
@@ -1510,24 +1573,4 @@ private fun EwSliderRow(
             )
         }
     }
-}
-
-// ============================== 工具函数 ==============================
-
-/** 行标题：关 = 只显示字段名（灰）；开 = 「字段名：值摘要」（时间/位置/天气取实时动态值）。 */
-private fun ewFieldTitle(field: WatermarkField, dynamic: DynamicValues): String {
-    if (!field.enabled) return field.label
-    val summary = when (field.type) {
-        FieldType.DATETIME -> field.value.ifBlank { dynamic.time }
-        FieldType.LOCATION -> field.value.ifBlank { dynamic.location }
-        FieldType.WEATHER -> field.value.ifBlank { dynamic.weather }
-        else -> field.value
-    }.trim()
-    return if (summary.isEmpty()) field.label else "${field.label}：$summary"
-}
-
-/** 可进就地文本编辑页的字段（图片水印 / 导航二维码仍交给完整编辑器）。 */
-private fun ewTextEditable(field: WatermarkField): Boolean = when (field.type) {
-    FieldType.IMAGE, FieldType.NAV_QR -> false
-    else -> true
 }

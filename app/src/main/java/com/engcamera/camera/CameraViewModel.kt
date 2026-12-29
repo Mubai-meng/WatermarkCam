@@ -978,102 +978,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     /** 水印面板点卡片：套用模板（沿用仓库既有逻辑：保留字段值/开关，只换布局样式） */
     fun applyWatermarkTemplate(id: String) = container.repository.applyTemplate(id)
 
-    /** 编辑水印面板：字段开关（即时生效，取景水印实时更新） */
-    fun setWatermarkFieldEnabled(id: String, enabled: Boolean) {
-        container.repository.update { s ->
-            s.copy(fields = s.fields.map { if (it.id == id) it.copy(enabled = enabled) else it })
-        }
-    }
-
-    /** 编辑水印面板：改文本类字段内容（主动编辑即自动打开该字段开关，与完整编辑器一致） */
-    fun updateWatermarkFieldText(id: String, value: String) {
-        container.repository.update { s ->
-            s.copy(fields = s.fields.map { if (it.id == id) it.copy(value = value, enabled = true) else it })
-        }
-    }
-
-    /** 编辑水印面板：品牌图（logo）开关 */
-    fun setWatermarkLogoEnabled(enabled: Boolean) {
-        container.repository.update { it.copy(logoEnabled = enabled) }
-    }
-
-    /** 编辑水印面板：选择品牌图（logo），保存后自动开启并关闭记录点（与完整编辑器一致） */
-    fun setWatermarkLogo(uri: Uri) {
-        val old = container.repository.state.value.logoFile
-        viewModelScope.launch {
-            val name = withContext(Dispatchers.IO) {
-                com.engcamera.util.BrandLogo.save(context, uri)
-            } ?: return@launch
-            container.repository.update {
-                it.copy(
-                    logoFile = name,
-                    logoEnabled = true,
-                    style = it.style.copy(recDot = false),
-                )
-            }
-            if (old.isNotBlank() && old != name) {
-                withContext(Dispatchers.IO) {
-                    com.engcamera.util.BrandLogo.deleteOld(context, name)
-                }
-            }
-        }
-    }
-
     /** 水印面板左「Ø」：关闭全部水印字段（无水印），可在编辑水印面板里逐项重新打开 */
     fun disableAllWatermarkFields() {
         container.repository.update { s ->
             s.copy(fields = s.fields.map { it.copy(enabled = false) })
         }
-    }
-
-    // ---------- 今日水印「编辑水印」就地字段编辑页（Phase 3.5 操作逻辑对齐） ----------
-
-    /**
-     * 字段编辑页「保存」：写回内容/标签/高亮并打开开关；[pinTop]=true 时把该字段挪到最前（置顶）。
-     * 高亮写的是字段自带的 highlight（v0.6.66 字段高亮），渲染器已支持。
-     */
-    fun updateWatermarkFieldEdit(
-        id: String,
-        value: String,
-        highlight: Boolean,
-        pinTop: Boolean,
-        label: String? = null,
-    ) {
-        container.repository.update { s ->
-            val edited = s.fields.map {
-                if (it.id == id) it.copy(
-                    value = value,
-                    label = label?.takeIf { l -> l.isNotBlank() } ?: it.label,
-                    highlight = highlight,
-                    enabled = true,
-                ) else it
-            }
-            val reordered = if (pinTop) {
-                val target = edited.firstOrNull { it.id == id }
-                if (target == null) edited else listOf(target) + edited.filterNot { it.id == id }
-            } else edited
-            s.copy(fields = reordered)
-        }
-        container.repository.state.value.fields.firstOrNull { it.id == id }?.let {
-            container.repository.rememberFieldValue(it.label, value)
-        }
-    }
-
-    /** 「+ 自定义内容」保存：新增 CUSTOM 字段（默认开启，可高亮/置顶） */
-    fun addWatermarkCustomField(label: String, value: String, highlight: Boolean, pinTop: Boolean) {
-        val finalLabel = label.trim().ifBlank { "自定义" }
-        val field = WatermarkField(
-            id = "c_${System.currentTimeMillis()}",
-            type = FieldType.CUSTOM,
-            label = finalLabel,
-            value = value,
-            enabled = true,
-            highlight = highlight,
-        )
-        container.repository.update { s ->
-            s.copy(fields = if (pinTop) listOf(field) + s.fields else s.fields + field)
-        }
-        container.repository.rememberFieldValue(finalLabel, value)
     }
 
     /** 「设置/另存为 → 另存为新水印」：当前完整状态存为用户模板并切换过去 */
@@ -1906,7 +1815,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app),
     )
 
     suspend fun nearbyPlaces(): List<PlaceSearch.Result> =
-        PlaceSearch.nearby(currentSearchCoords(), amapKey = amapWebKey())
+        PlaceSearch.nearby(currentSearchCoords(), amapKey = amapWebKey(), context = getApplication())
 
     /** 选定地点：写入位置字段的已选地址（锁定到该地点），并记入地点历史。 */
     fun applyPickedLocation(result: PlaceSearch.Result) {

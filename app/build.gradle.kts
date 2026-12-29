@@ -18,8 +18,8 @@ android {
         applicationId = "com.engcamera"
         minSdk = 24
         targetSdk = 36
-        versionCode = 412
-        versionName = "0.9.5"
+        versionCode = 420
+        versionName = "0.9.13"
 
         // 自 v0.6.87 起只打 64 位包：仅保留 arm64-v8a 原生库，不再打包 32 位 / x86
         ndk {
@@ -99,6 +99,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // 定位
     implementation("com.google.android.gms:play-services-location:21.4.0")
+    // 高德 Android 搜索 SDK（地点检索 + 逆地理；纯 Java 约 0.8MB，不引 3D 地图/定位 SDK）
+    implementation(files("libs/amap-search-9.7.1.jar"))
 
     // 视频水印后处理合成（录像结束后离线转码烧入）
     val media3 = "1.11.1"

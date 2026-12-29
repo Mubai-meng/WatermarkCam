@@ -1,76 +1,80 @@
 package com.engcamera.location
 
+import android.content.Context
+import com.amap.api.services.core.AMapException
+import com.amap.api.services.core.LatLonPoint
+import com.amap.api.services.geocoder.GeocodeSearch
+import com.amap.api.services.geocoder.RegeocodeAddress
+import com.amap.api.services.geocoder.RegeocodeQuery
 import com.engcamera.data.AddressParts
+import com.engcamera.util.distanceMeters
+import com.engcamera.util.validCoordinates
 import java.io.IOException
 import java.net.ConnectException
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
-import java.net.URL
-import java.net.URLEncoder
 import java.net.UnknownHostException
-import java.util.Locale
 import javax.net.ssl.SSLException
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
-/** 高德 Web 服务逆地理结果：成功给出结构化地址；失败带可读错误码（供设置页提示） */
+/** 高德逆地理结果：成功给出结构化地址；失败带可读错误码（供设置页提示） */
 internal sealed interface AmapRegeoResult {
     data class Success(val parts: AddressParts) : AmapRegeoResult
     data class Failure(val code: String) : AmapRegeoResult
 }
 
 /**
- * 高德 Web 服务 API 逆地理编码客户端（v0.8.1）。
+ * 高德 Android 搜索 SDK 逆地理编码（v0.9.7，替换原 Web 服务 /v3/geocode/regeo）。
  *
- * 只依赖系统 HttpURLConnection 与项目已有的 kotlinx.serialization，不引入任何 SDK。
- * 高德 REST 接口接收的坐标是 GCJ-02，而本项目定位源给出的是 WGS-84，请求前先做
- * WGS-84 → GCJ-02 转换（境外坐标不转换），否则国内地址会偏移到隔壁街道/店铺。
+ * 与地点检索共用同一个 Android 平台 Key，SDK 内部完成 GCJ-02 坐标请求；
+ * 项目定位源给出的是 WGS-84，请求前先做 WGS-84 → GCJ-02 转换（境外坐标不转换）。
  */
 internal object AmapWebGeocoder {
-    const val ENDPOINT = "https://restapi.amap.com/v3/geocode/regeo"
-    const val CONNECT_TIMEOUT_MS = 5_000
-    const val READ_TIMEOUT_MS = 5_000
+    private const val REGEO_RADIUS_M = 1_000f
 
-    private val json = Json { ignoreUnknownKeys = true }
-
-    /** 拼接逆地理请求地址：经度在前、纬度在后，保留 6 位小数 */
-    internal fun buildUrl(lat: Double, lng: Double, apiKey: String): String {
-        val (gLat, gLng) = wgs84ToGcj02(lat, lng)
-        val location = String.format(Locale.US, "%.6f,%.6f", gLng, gLat)
-        val key = URLEncoder.encode(apiKey, "UTF-8")
-        return "$ENDPOINT?key=$key&location=$location&extensions=all&output=JSON"
-    }
-
-    /** 发起一次逆地理请求；任何异常都转为 Failure，不向调用方抛出 */
+    /**
+     * 发起一次逆地理请求；任何异常都转为 Failure，不向调用方抛出。
+     * 同步方法，必须在后台线程调用（上层在 Dispatchers.IO）。
+     */
     fun reverse(
+        context: Context,
         lat: Double,
         lng: Double,
         apiKey: String,
-        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
-        readTimeoutMs: Int = READ_TIMEOUT_MS,
     ): AmapRegeoResult = runCatching {
-        val conn = URL(buildUrl(lat, lng, apiKey)).openConnection() as HttpURLConnection
-        conn.connectTimeout = connectTimeoutMs
-        conn.readTimeout = readTimeoutMs
-        conn.setRequestProperty("Accept", "application/json")
-        try {
-            val code = conn.responseCode
-            if (code != 200) return AmapRegeoResult.Failure("HTTP_$code")
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            parseResponse(body, lat, lng)
-        } finally {
-            runCatching { conn.disconnect() }
+        AmapSdk.prepare(context, apiKey)
+        val (gLat, gLng) = wgs84ToGcj02(lat, lng)
+        val search = GeocodeSearch(context.applicationContext)
+        val query = RegeocodeQuery(LatLonPoint(gLat, gLng), REGEO_RADIUS_M, GeocodeSearch.AMAP).apply {
+            // 今日水印相机同款：extensions=all 才带完整 POI / AOI / 道路列表
+            setExtensions("all")
         }
+        val address = search.getFromLocation(query)
+            ?: return@runCatching AmapRegeoResult.Failure("EMPTY_ADDRESS")
+        parseAddress(address, lat, lng)
     }.getOrElse { AmapRegeoResult.Failure(failureCode(it)) }
 
-    /** 网络异常 → 可读错误码（在设置页提示里展示） */
+    /** 网络/SDK 异常 → 可读错误码（在设置页提示里展示） */
     private fun failureCode(t: Throwable): String = when {
+        t is AMapException -> when (t.errorCode) {
+            AMapException.CODE_AMAP_INVALID_USER_KEY -> "INVALID_USER_KEY"
+            AMapException.CODE_AMAP_USERKEY_PLAT_NOMATCH -> "USERKEY_PLAT_NOMATCH"
+            AMapException.CODE_AMAP_SIGNATURE_ERROR,
+            AMapException.CODE_AMAP_INVALID_USER_SCODE -> "INVALID_USER_SCODE"
+            AMapException.CODE_AMAP_DAILY_QUERY_OVER_LIMIT -> "DAILY_QUERY_OVER_LIMIT"
+            AMapException.CODE_AMAP_ACCESS_TOO_FREQUENT -> "ACCESS_TOO_FREQUENT"
+            AMapException.CODE_AMAP_INSUFFICIENT_PRIVILEGES -> "INSUFFICIENT_PRIVILEGES"
+            AMapException.CODE_AMAP_SERVICE_NOT_AVAILBALE -> "SERVICE_NOT_AVAILABLE"
+            AMapException.CODE_AMAP_ENGINE_CONNECT_TIMEOUT,
+            AMapException.CODE_AMAP_ENGINE_RETURN_TIMEOUT,
+            AMapException.CODE_AMAP_CLIENT_SOCKET_TIMEOUT_EXCEPTION -> "TIMEOUT"
+            AMapException.CODE_AMAP_CLIENT_UNKNOWHOST_EXCEPTION -> "DNS_FAIL"
+            AMapException.CODE_AMAP_CLIENT_NETWORK_EXCEPTION,
+            AMapException.CODE_AMAP_CLIENT_URL_EXCEPTION -> "NETWORK"
+            else -> "SDK_${t.errorCode}"
+        }
         t is SocketTimeoutException -> "TIMEOUT"
         t is UnknownHostException -> "DNS_FAIL"
         t is SSLException -> "TLS_FAIL"
@@ -80,90 +84,210 @@ internal object AmapWebGeocoder {
     }
 
     /**
-     * 解析高德逆地理响应。高德 JSON 里空字段可能是 `[]`（如直辖市 city 为空数组），
-     * 统一按空串处理；assembleAddress 依赖非空字段拼接，不会出现「null」或「[]」。
+     * 逆地理周边地点列表（v0.9.9，今日水印相机 placeListGroup 同款）：GeocodeSearch 半径 1000m、
+     * extensions=all，按 SDK 返回顺序取 pois（标题 + snippet 地址），再追加 roads。
+     * 任何失败返回 null，由调用方回退 PoiSearch 周边或 Photon。
      */
-    internal fun parseResponse(body: String, lat: Double, lng: Double): AmapRegeoResult {
-        val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-            ?: return AmapRegeoResult.Failure("PARSE")
-        val status = root.string("status")
-        if (status != "1") {
-            val info = root.string("info").ifBlank { "UNKNOWN" }
-            return AmapRegeoResult.Failure(info)
+    fun nearbyPlaces(
+        context: Context,
+        lat: Double,
+        lng: Double,
+        apiKey: String,
+        radius: Float = REGEO_RADIUS_M,
+    ): List<AddressParts>? = runCatching {
+        if (!validCoordinates(lat, lng)) return@runCatching null
+        AmapSdk.prepare(context, apiKey)
+        val (gLat, gLng) = wgs84ToGcj02(lat, lng)
+        val search = GeocodeSearch(context.applicationContext)
+        val query = RegeocodeQuery(LatLonPoint(gLat, gLng), radius, GeocodeSearch.AMAP).apply {
+            setExtensions("all")
         }
-        val regeocode = root["regeocode"] as? JsonObject
-            ?: return AmapRegeoResult.Failure("PARSE")
-        val comp = regeocode["addressComponent"] as? JsonObject
-            ?: return AmapRegeoResult.Failure("PARSE")
+        val address = search.getFromLocation(query) ?: return@runCatching null
+        // v0.9.12：逆地理内的 pois 条目常常不带省/市/区县（PoiItem 这些字段为空），
+        // 选中后就成了没有行政区的快照；缺的字段一律用外层 RegeocodeAddress 补齐，
+        // 乡镇单独带上，点格式才能拼出「上蔡县华陂镇 · 华陂派出所」
+        val baseProvince = address.province.clean()
+        val baseCity = address.city.clean()
+        val baseDistrict = address.district.clean()
+        val baseTownship = address.township.clean()
+        val list = ArrayList<AddressParts>()
+        address.pois.orEmpty().forEach { poi ->
+            val point = poi.latLonPoint ?: return@forEach
+            nearbyPoiParts(
+                title = poi.title.orEmpty(),
+                snippet = poi.snippet.orEmpty(),
+                province = poi.provinceName.orEmpty().clean().ifEmpty { baseProvince },
+                city = poi.cityName.orEmpty().clean().ifEmpty { baseCity },
+                district = poi.adName.orEmpty().clean().ifEmpty { baseDistrict },
+                gLat = point.latitude,
+                gLng = point.longitude,
+                township = baseTownship,
+            )?.let(list::add)
+        }
+        address.roads.orEmpty().forEach { road ->
+            val point = road.latLngPoint ?: return@forEach
+            nearbyRoadParts(
+                name = road.name.orEmpty(),
+                province = baseProvince,
+                city = baseCity,
+                district = baseDistrict,
+                gLat = point.latitude,
+                gLng = point.longitude,
+                township = baseTownship,
+            )?.let(list::add)
+        }
+        list
+    }.getOrNull()
 
-        val province = comp.string("province")
-        val city = comp.string("city")
-        val district = comp.string("district")
-        val township = comp.string("township")
-        val streetNumber = comp["streetNumber"] as? JsonObject
-        val road = streetNumber?.string("street").orEmpty()
-        val houseNumber = streetNumber?.string("number").orEmpty()
-        // 镇/街道 + 道路 + 门牌号：AddressParts 无乡镇与门牌层级，一并并入 road
-        val roadWithNumber = when {
-            road.isBlank() -> ""
-            houseNumber.isBlank() || road.endsWith(houseNumber) -> road
-            else -> road + houseNumber
+    /** 逆地理 POI → AddressParts（纯字段映射，单测覆盖）：标题为地点名、snippet 为街道地址，坐标 GCJ-02 → WGS-84 */
+    internal fun nearbyPoiParts(
+        title: String,
+        snippet: String,
+        province: String,
+        city: String,
+        district: String,
+        gLat: Double,
+        gLng: Double,
+        township: String = "",
+    ): AddressParts? {
+        val name = title.clean()
+        if (name.isEmpty() || !validCoordinates(gLat, gLng)) return null
+        val (lat, lng) = gcj02ToWgs84(gLat, gLng)
+        return AmapSdkPlace.partsOf(
+            name, snippet.clean(), province.clean(), city.clean(), district.clean(), lat, lng,
+            township = township.clean(),
+        )
+    }
+
+    /** 逆地理道路 → AddressParts（单测覆盖）：道路名作地点名，街道留空使副行退回区县（与今日 snippet=道路名一致） */
+    internal fun nearbyRoadParts(
+        name: String,
+        province: String,
+        city: String,
+        district: String,
+        gLat: Double,
+        gLng: Double,
+        township: String = "",
+    ): AddressParts? {
+        val road = name.clean()
+        if (road.isEmpty() || !validCoordinates(gLat, gLng)) return null
+        val (lat, lng) = gcj02ToWgs84(gLat, gLng)
+        return AmapSdkPlace.partsOf(
+            road, road, province.clean(), city.clean(), district.clean(), lat, lng,
+            township = township.clean(),
+        )
+    }
+
+    /** 把 SDK 的 RegeocodeAddress 映射为项目的 AddressParts（首个 POI 优先，其次首个 AOI） */
+    internal fun parseAddress(address: RegeocodeAddress, lat: Double, lng: Double): AmapRegeoResult {
+        val (gLat, gLng) = wgs84ToGcj02(lat, lng)
+        val aois = address.aois.orEmpty().mapNotNull { aoi ->
+            val name = aoi.aoiName.clean()
+            if (name.isEmpty()) return@mapNotNull null
+            val center = aoi.aoiCenterPoint
+            val distance = if (center != null) {
+                distanceMeters(gLat, gLng, center.latitude, center.longitude)
+            } else {
+                Double.MAX_VALUE
+            }
+            name to distance
         }
-        val street = township + roadWithNumber
-        // 地点/小区：AOI（村、小区、园区）优先，其次 POI（店铺、地标），同层取距离最近的一条，再退回邻里/楼宇
+        val pois = address.pois.orEmpty().mapNotNull { poi ->
+            val name = poi.title.clean()
+            if (name.isEmpty()) return@mapNotNull null
+            name to poi.distance.toDouble()
+        }
+        val street = address.streetNumber
+        return buildParts(
+            country = address.country.clean(),
+            province = address.province.clean(),
+            city = address.city.clean(),
+            district = address.district.clean(),
+            township = address.township.clean(),
+            road = street?.street.clean().orEmpty(),
+            houseNumber = street?.number.clean().orEmpty(),
+            aois = aois,
+            pois = pois,
+            neighborhood = address.neighborhood.clean(),
+            building = address.building.clean(),
+            formatted = address.formatAddress.clean(),
+            lat = lat,
+            lng = lng,
+        )
+    }
+
+    /**
+     * 纯字段拼装（单测覆盖）：
+     * 乡镇并入 district（今日 largeposition「区县+乡镇」，如「上蔡县华陂镇」）、道路与门牌号并入 street；
+     * 地点名与今日水印相机 regeoSimply 一致 ——
+     * 先取高德返回的首个 POI（如「华陂派出所」），没有 POI 才取首个 AOI，再退回邻里、楼宇；
+     * 只有国家一项视为无可用地址。
+     */
+    internal fun buildParts(
+        country: String,
+        province: String,
+        city: String,
+        district: String,
+        township: String,
+        road: String,
+        houseNumber: String,
+        aois: List<Pair<String, Double>>,
+        pois: List<Pair<String, Double>>,
+        neighborhood: String,
+        building: String,
+        formatted: String,
+        lat: Double,
+        lng: Double,
+    ): AmapRegeoResult {
+        val cleanProvince = province.clean()
+        val cleanCity = city.clean()
+        val cleanDistrict = district.clean()
+        val cleanTownship = township.clean()
+        val cleanRoad = road.clean()
+        val cleanHouseNumber = houseNumber.clean()
+        // 镇/街道 + 道路 + 门牌号：AddressParts 无乡镇与门牌层级，一并并入 street
+        val roadWithNumber = when {
+            cleanRoad.isBlank() -> ""
+            cleanHouseNumber.isBlank() || cleanRoad.endsWith(cleanHouseNumber) -> cleanRoad
+            else -> cleanRoad + cleanHouseNumber
+        }
+        // v0.9.12：区县与乡镇分开保存（district=上蔡县、township=华陂镇），
+        // 列表副行仍取区县，点格式与普通拼装用 regionLine() 合成「上蔡县华陂镇」
+        val districtWithTownship = cleanDistrict + cleanTownship
+        // 地点名：首个 POI 优先（今日水印相机 regeoSimply 即取 result.pois[0].title），
+        // 没有 POI 再取首个 AOI，最后退回邻里/楼宇；列表顺序直接沿用 SDK 返回，不再按距离重挑
         val place = firstNonBlank(
-            (regeocode["aois"] as? JsonArray)?.nearestName(),
-            (regeocode["pois"] as? JsonArray)?.nearestName(),
-            (comp["neighborhood"] as? JsonObject)?.string("name"),
-            (comp["building"] as? JsonObject)?.string("name"),
+            pois.firstOrNull { it.first.isNotBlank() }?.first,
+            aois.firstOrNull { it.first.isNotBlank() }?.first,
+            neighborhood.clean(),
+            building.clean(),
         )
         val parts = AddressParts(
-            country = comp.string("country"),
-            province = province,
-            // 直辖市 city 为 []，保持空串，避免「北京市北京市」重复
-            city = city,
-            district = district,
-            street = street,
+            country = country.clean(),
+            province = cleanProvince,
+            city = cleanCity,
+            district = cleanDistrict,
+            township = cleanTownship,
+            street = roadWithNumber,
             place = place,
             postcode = "",
             lat = lat,
             lng = lng,
-            rawLine = regeocode.string("formatted_address"),
+            rawLine = formatted.clean(),
         )
         // 只有国家一项视为无可用地址（境外或高德未收录），交给下一级反查
-        val detailed = listOf(province, city, district, street, place).any { it.isNotBlank() }
+        val detailed = listOf(cleanProvince, cleanCity, districtWithTownship, roadWithNumber, place).any { it.isNotBlank() }
         return if (detailed) AmapRegeoResult.Success(parts) else AmapRegeoResult.Failure("EMPTY_ADDRESS")
-    }
-
-    private fun JsonObject.string(key: String): String {
-        val el = this[key] ?: return ""
-        if (el !is JsonPrimitive) return ""
-        // 高德对空值返回数组 []，上面类型判断已排除；字符串 "null" 也当空
-        return el.content.trim().takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
-    }
-
-    /** 同层多个 AOI/POI 时取离定位点最近的一条（高德按 distance 字段返回，缺失按原顺序取第一条） */
-    private fun JsonArray.nearestName(): String {
-        var bestName = ""
-        var bestDistance = Double.MAX_VALUE
-        for (el in this) {
-            val obj = el as? JsonObject ?: continue
-            val name = obj.string("name")
-            if (name.isBlank()) continue
-            val distance = obj.string("distance").toDoubleOrNull() ?: Double.MAX_VALUE
-            if (bestName.isEmpty() || distance < bestDistance) {
-                bestName = name
-                bestDistance = distance
-            }
-        }
-        return bestName
     }
 
     private fun firstNonBlank(vararg values: String?): String =
         values.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
 
+    private fun String?.clean(): String =
+        this?.trim()?.takeUnless { it == "null" || it == "[]" }.orEmpty()
+
     /**
-     * WGS-84 → GCJ-02（火星坐标）。高德 Web 服务只接受 GCJ-02；境外不转换。
+     * WGS-84 → GCJ-02（火星坐标）。高德 SDK 只接受 GCJ-02；境外不转换。
      * 算法为公开的标准偏移公式，纯数学计算，无额外依赖。
      */
     internal fun wgs84ToGcj02(lat: Double, lng: Double): Pair<Double, Double> {

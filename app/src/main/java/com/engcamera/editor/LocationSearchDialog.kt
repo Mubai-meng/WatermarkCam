@@ -412,9 +412,9 @@ private fun PlaceRow(
                     )
                 }
             }
-            if (result.addressLine.isNotBlank()) {
+            if (result.shortAddress.isNotBlank()) {
                 Text(
-                    result.addressLine,
+                    result.shortAddress,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

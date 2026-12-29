@@ -60,6 +60,20 @@ class PlaceSearchTest {
         assertTrue(runBlocking { PlaceSearch.nearby(0.0 to 0.0) }.isEmpty())
     }
 
+    @Test fun shortAddressUsesPoiSnippetAndOrderedNearbyKeepsSdkOrder() {
+        val first = result(base.copy(place = "华陂镇", street = "上蔡县", lat = 23.001))
+        val second = result(base.copy(place = "华陂派出所", street = "郭漯路华陂镇派出所", lat = 23.0004))
+        val duplicate = result(base.copy(place = "华陂派出所", street = "郭漯路华陂镇派出所", lat = 23.00041))
+        assertEquals("上蔡县", first.shortAddress)
+        assertEquals("郭漯路华陂镇派出所", second.shortAddress)
+        // 高德 SDK 综合排序（较远的在前）不被本地距离重排覆盖；同名同址去重
+        assertEquals(listOf(first, second), PlaceSearch.orderedNearby(listOf(first, second, duplicate)))
+        val noStreet = result(base.copy(place = "华陂镇", street = "", lat = 23.01))
+        assertEquals("天河区", noStreet.shortAddress)
+        val noDistrict = result(base.copy(place = "某镇", street = "", district = "", city = "广州市", lat = 23.01))
+        assertEquals("广州市", noDistrict.shortAddress)
+    }
+
     @Test fun currentRecommendationRejectsStaleOrMissingFix() {
         assertNull(PlaceSearch.currentPlace(near, base))
         assertNull(PlaceSearch.currentPlace(0.0 to 0.0, base))

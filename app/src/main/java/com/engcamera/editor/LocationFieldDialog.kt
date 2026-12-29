@@ -193,8 +193,10 @@ internal fun LocationFieldDialog(
                 if (!manual) {
                     AddressOptionsSection(
                         order = style.addressOrder, hidden = style.addressHidden,
+                        dotSep = style.addressDotSep,
                         onOrderChange = { style = style.copy(addressOrder = it) },
                         onHiddenChange = { style = style.copy(addressHidden = it) },
+                        onDotSepChange = { style = style.copy(addressDotSep = it) },
                     )
                 }
                 CoordinatesPanel(style, loc.coordinates, manual, input,

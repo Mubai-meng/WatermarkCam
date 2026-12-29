@@ -32,8 +32,84 @@ class LocationDisplayTest {
         assertEquals("23.125000, 113.250000", lines.coordinates)
         assertEquals(lines.address + "\n" + lines.coordinates, loc.locationText(gps, weak))
         assertEquals(lines.address, loc.locationText(gps, weak.copy(showLatLng = false)))
-        assertEquals("广州市天河区 · 五山路 · 综合楼\n23.125000, 113.250000",
+        assertEquals("天河区 · 综合楼\n23.125000, 113.250000",
             loc.locationText(gps, style.copy(addressDotSep = true)))
+    }
+
+    @Test fun dotSeparatorIsFixedToCountyTownThenSpecificPlaceRegardlessOfLevels() {
+        // 开启点分隔后固定「县+镇/乡 · 具体地点」：层级全显、全隐、乱序都不改变这两段
+        val parts = AddressParts(
+            country = "中国", province = "河南省", city = "驻马店市", district = "上蔡县华陂镇",
+            street = "郭漯路", place = "华陂派出所", lat = 33.35, lng = 114.20,
+        )
+        val shape = loc.copy(pickedAddress = parts)
+        val empty = DynamicValues()
+        val dotted = style.copy(addressDotSep = true, showLatLng = false)
+        assertEquals("上蔡县华陂镇 · 华陂派出所",
+            shape.locationText(empty, dotted.copy(addressHidden = "")))
+        assertEquals("上蔡县华陂镇 · 华陂派出所",
+            shape.locationText(empty, dotted.copy(addressHidden = AddressParts.DEFAULT_ORDER)))
+        assertEquals("上蔡县华陂镇 · 华陂派出所",
+            shape.locationText(empty, dotted.copy(addressOrder = "place,street,district")))
+        // 没有具体地点退回道路门牌；没有区县退回市
+        assertEquals("上蔡县华陂镇 · 郭漯路",
+            shape.copy(pickedAddress = parts.copy(place = "")).locationText(empty, dotted))
+        assertEquals("东莞市 · 东莞大道",
+            shape.copy(pickedAddress = AddressParts(city = "东莞市", street = "东莞大道", lat = 23.0, lng = 113.7))
+                .locationText(empty, dotted))
+        // 地点与行政区同名只显示一段；自带行政区前缀时剥离前缀再接点
+        assertEquals("上蔡县华陂镇",
+            shape.copy(pickedAddress = parts.copy(place = "上蔡县华陂镇")).locationText(empty, dotted))
+        assertEquals("上蔡县华陂镇 · 华陂派出所",
+            shape.copy(pickedAddress = parts.copy(place = "上蔡县华陂镇华陂派出所")).locationText(empty, dotted))
+    }
+
+    @Test fun dotSeparatorUsesDistrictTownshipAndStripsOrgPrefix() {
+        val parts = AddressParts(
+            province = "河南省", city = "驻马店市", district = "上蔡县", township = "华陂镇",
+            street = "郭漯路", place = "华陂派出所", lat = 33.35, lng = 114.2,
+        )
+        val dotted = style.copy(addressDotSep = true, showLatLng = false)
+        assertEquals("上蔡县华陂镇 · 华陂派出所", loc.copy(pickedAddress = parts).locationText(DynamicValues(), dotted))
+        // 只有区县、街道 snippet 里带镇名：从 snippet 补出镇
+        val noTown = parts.copy(township = "", street = "郭漯路华陂镇派出所")
+        assertEquals("上蔡县华陂镇 · 华陂派出所", loc.copy(pickedAddress = noTown).locationText(DynamicValues(), dotted))
+        // 地点全名带行政区+公安局前缀：点后只留短地点名
+        val longName = parts.copy(place = "上蔡县公安局华陂派出所")
+        assertEquals("上蔡县华陂镇 · 华陂派出所", loc.copy(pickedAddress = longName).locationText(DynamicValues(), dotted))
+    }
+
+    @Test fun rawLineOnlySourceIsParsedSoDotFormatAndLevelsApply() {
+        // 系统 Geocoder 只回一行原文（vivo 等）：套用「今日原版地点格式」应得 上蔡县华陂镇 · 华陂派出所
+        val raw = AddressParts(rawLine = "郭漯路华陂镇派出所·上蔡县公安局华陂派出所", lat = 33.35, lng = 114.2)
+        val gpsRaw = DynamicValues(addressParts = raw)
+        val dotted = style.copy(addressDotSep = true, addressHidden = "country,province,city,street,postcode", showLatLng = false)
+        assertEquals("上蔡县华陂镇 · 华陂派出所", loc.locationText(gpsRaw, dotted))
+        // 未开点格式时也按层级拼装，而不是把整行原文照搬
+        assertEquals("上蔡县华陂镇郭漯路华陂派出所", loc.locationText(gpsRaw, style.copy(showLatLng = false)))
+    }
+
+    @Test fun legacySparsePickedSnapshotRecoversRegionAndPoi() {
+        // 旧版推荐列表保存的快照：没有省市区，只有 snippet 与 POI 全名
+        val legacy = AddressParts(street = "郭漯路华陂镇派出所", place = "上蔡县公安局华陂派出所", lat = 33.35, lng = 114.2)
+        val f = loc.copy(pickedAddress = legacy)
+        val dotted = style.copy(addressDotSep = true, showLatLng = false)
+        assertEquals("上蔡县华陂镇 · 华陂派出所", f.locationText(DynamicValues(), dotted))
+    }
+
+    @Test fun todayOriginalLocationFormatMatchesDotSeparatorPreset() {
+        // 今日原版：上蔡县华陂镇 · 华陂派出所（district 含乡镇，地点前用「 · 」隔开）
+        val todayParts = AddressParts(
+            province = "河南省", city = "驻马店市", district = "上蔡县华陂镇",
+            place = "华陂派出所", lat = 33.35, lng = 114.20,
+        )
+        val preset = WatermarkStyle(
+            addressOrder = AddressParts.DEFAULT_ORDER,
+            addressHidden = "country,province,city,street,postcode",
+            addressDotSep = true,
+        )
+        assertEquals("上蔡县华陂镇 · 华陂派出所", loc.copy(pickedAddress = todayParts).locationText(DynamicValues(), preset))
+        assertEquals("上蔡县华陂镇 · 华陂派出所", loc.locationText(gps.copy(addressParts = todayParts), preset))
     }
 
     @Test fun manualTailIsSeparatedWithoutTreatingStreetNumbersAsGps() {

@@ -27,9 +27,10 @@ class PickedAddressTest {
         assertLocation("", selected, onlyStreet)
     }
 
-    @Test fun selectedPlaceFollowsOrderAndSeparator() {
+    @Test fun selectedPlaceUsesFixedCountyTownThenPlaceFormat() {
+        // v0.9.11 用户口径：点前固定县+镇/乡，点后具体地点，顺序设置不影响
         val style = WatermarkStyle(addressOrder = "place,city,district", addressDotSep = true)
-        assertLocation("便利店 · 广州市海珠区", selected, style)
+        assertLocation("海珠区 · 便利店", selected, style)
     }
 
     @Test fun coordinateOnlySelectionUsesTheShopAndHonorsSeparateCoordinateRow() {

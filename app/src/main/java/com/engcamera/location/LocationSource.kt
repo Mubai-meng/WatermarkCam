@@ -1187,7 +1187,7 @@ class LocationSource(
         if (amapCfg.enabled) {
             val key = amapCfg.normalizedKey
             if (AmapWebConfig.isValidKey(key)) {
-                when (val result = AmapWebGeocoder.reverse(location.latitude, location.longitude, key)) {
+                when (val result = AmapWebGeocoder.reverse(context, location.latitude, location.longitude, key)) {
                     is AmapRegeoResult.Success -> {
                         if (result.parts.hasStructured()) {
                             _amapWebError.value = ""
@@ -1247,23 +1247,22 @@ class LocationSource(
         parts?.takeIf { it.rawLine.length > 4 }
     }
 
-    /** 高德 Web 逆地理失败码 → 设置页可读提示 */
+    /** 高德 SDK 逆地理失败码 → 设置页可读提示 */
     private fun amapWebFailureText(code: String): String = when {
-        code == "INVALID_USER_KEY" -> I18n.t("高德 Web 服务 Key 无效，请检查 Key 是否正确")
-        code == "USERKEY_PLAT_NOMATCH" -> I18n.t("该 Key 不是 Web 服务类型，请创建「Web服务」Key")
+        code == "INVALID_USER_KEY" -> I18n.t("高德 Key 无效，请检查 Key 是否正确")
+        code == "USERKEY_PLAT_NOMATCH" -> I18n.t("该 Key 不是 Android 平台类型，请创建「Android 平台」Key")
+        code == "INVALID_USER_SCODE" -> I18n.t("Key 校验失败：包名或签名 SHA1 与高德控制台绑定不一致")
         code == "DAILY_QUERY_OVER_LIMIT" -> I18n.t("高德地址服务今日调用配额已用完")
         code == "ACCESS_TOO_FREQUENT" -> I18n.t("高德地址服务请求过于频繁，请稍后重试")
         code == "INSUFFICIENT_PRIVILEGES" -> I18n.t("该高德 Key 没有逆地理编码权限")
-        code == "INVALID_PARAMS" -> I18n.t("高德地址服务参数错误（INVALID_PARAMS）")
+        code == "SERVICE_NOT_AVAILABLE" -> I18n.t("高德服务暂不可用，请稍后重试")
         code == "EMPTY_ADDRESS" -> I18n.t("高德未返回可用地址，已回退系统地址")
-        code == "PARSE" -> I18n.t("高德地址服务响应解析失败")
         code == "TIMEOUT" -> I18n.t("高德地址服务请求超时")
         code == "DNS_FAIL" -> I18n.t("高德地址服务域名解析失败，请检查网络")
         code == "TLS_FAIL" -> I18n.t("高德地址服务 HTTPS 握手失败")
         code == "CONNECT_FAIL" -> I18n.t("高德地址服务连接失败，请检查网络")
         code == "NETWORK" -> I18n.t("高德地址服务网络请求失败")
-        code.startsWith("HTTP_") -> I18n.t("高德地址服务 HTTP 错误（{code}）")
-            .replace("{code}", code.removePrefix("HTTP_"))
+        code.startsWith("SDK_") -> I18n.t("高德 SDK 请求失败（{code}）").replace("{code}", code)
         else -> I18n.t("高德地址服务请求失败（{code}）").replace("{code}", code)
     }
 

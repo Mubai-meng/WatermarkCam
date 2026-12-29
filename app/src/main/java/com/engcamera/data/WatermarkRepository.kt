@@ -1232,9 +1232,8 @@ class WatermarkRepository(private val context: Context) {
                     noteGap = cur.style.noteGap,
                     // 水印宽度/换行点（v0.6.65）：同上，跨模板保留
                     wrapWidthRatio = cur.style.wrapWidthRatio,
-                    // 地址点分隔（v0.6.62）：纯模板观感（只有今日·打卡2 开），没有独立开关，
-                    // 所以跟着目标模板走——切走即恢复常规地址写法
-                    addressDotSep = tpl.style.addressDotSep,
+                    // 地点分隔符（v0.9.10）：已放进「编辑地点」设置项，与地址层级开关一样跨模板保留
+                    addressDotSep = cur.style.addressDotSep,
                 ),
                 // 模板自带默认锚点（如液态玻璃=底部居中）则落到该位置，否则保留当前位置
                 anchorX = tpl.anchorX ?: it.anchorX,

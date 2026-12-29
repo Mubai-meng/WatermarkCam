@@ -28,6 +28,7 @@ import com.engcamera.data.WatermarkStyle
 import com.engcamera.data.WatermarkTemplates
 import com.engcamera.data.locationText
 import com.engcamera.data.locationLines
+import com.engcamera.data.displayText
 import com.engcamera.i18n.I18n
 import com.engcamera.data.localizeDynamicPlaceholder
 import com.engcamera.data.weatherEmojiPrefix
@@ -1422,7 +1423,7 @@ object WatermarkRenderer {
      * - 经纬度**独立成行**（模板默认 `showLatLng=true`，用户在「地址选项」里关掉则整行不画）；
      *   地址串里的坐标段同时抑制掉，避免同一张图出现两遍
      * - 字体：CJK 走 wght=600 子集、数字走 wght=500（见 TemplateFonts）
-     * - 地址层级之间用「 · 」（`style.addressDotSep`），市+区并成一个地名组
+     * - 开启 `style.addressDotSep` 时地点固定显示为「县+镇/乡 · 具体地点」（今日原版格式）
      *
      * 所有尺寸都按画面宽 `w` 的比例算，与预览/成片同一口径。
      */
@@ -3339,28 +3340,9 @@ object WatermarkRenderer {
 /** 记录点光晕色：同 RGB、35% 透明 */
 private fun recColorGlow(rec: Int): Int = (rec and 0x00FFFFFF) or (0x59 shl 24)
 
-    /** 字段当前显示文本：位置/时间标签有值（手动编辑）则优先生效，空则用拍照瞬间动态值。 */
-    private fun displayText(f: WatermarkField, dynamic: DynamicValues, style: WatermarkStyle): String {
-        val text = when (f.type) {
-            // 时间格式（v0.6.18）：整串渲染的模板按用户所选格式显示；解析不了的时间原样保留
-            FieldType.DATETIME -> com.engcamera.util.TimeFormat.apply(
-                f.value.ifBlank { dynamic.time },
-                style.timeFormat,
-            )
-            FieldType.LOCATION -> f.locationText(dynamic, style)
-            FieldType.COUNT -> f.value.filter { it.isDigit() }.ifBlank { "1" }
-            FieldType.WEATHER -> f.value.ifBlank {
-                dynamic.weather.ifBlank { com.engcamera.i18n.I18n.t("未获取天气") }
-            }
-            // 盾牌验证行（v0.6.42）：留空显示本地化默认文案（与升级前的固定文案一致）
-            FieldType.VERIFY -> f.value.ifBlank { com.engcamera.i18n.I18n.t("已验证照片真实性") }
-            else -> f.value
-        }
-        // LocationSource 的初始值/回退值是中文原文（如"未获取定位"），英文模式下要按当前语言显示
-        val localized = localizeDynamicPlaceholder(text)
-        return if (f.type == FieldType.WEATHER && style.weatherEmoji) weatherEmojiPrefix(localized) + localized else localized
-
-    }
+    /** 字段当前显示文本：统一走 [com.engcamera.data.displayText]（v0.9.6 收口，网页模板与编辑列表同规则）。 */
+    private fun displayText(f: WatermarkField, dynamic: DynamicValues, style: WatermarkStyle): String =
+        f.displayText(dynamic, style)
 
     /**
      * 盾牌验证行文字（v0.6.42，用户需求 2026-11-23）：三款打卡模板共用同一份取值规则。

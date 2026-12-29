@@ -1643,20 +1643,11 @@ fun CameraScreen(
                 onFeatured = { vm.showToast(I18n.t("精选模板暂未接入")) },
                 onDismiss = wmCloseAllSheets,
             )
-            // 今日水印风格「编辑水印」（操作逻辑对齐真机：就地字段编辑页 / 水印设置 / 水印样式设置）
+            // 今日水印风格「编辑水印」（操作逻辑对齐真机；字段编辑/新增/防伪码与原生编辑器共用同一套对话框）
             TodayEditWatermarkSheet(
                 visible = showEditWatermarkSheet && wmTodayHome,
                 state = effective,
                 dynamic = dynamic,
-                onToggleField = { id, on -> vm.setWatermarkFieldEnabled(id, on) },
-                onSaveFieldEdit = { id, value, highlight, pinTop ->
-                    vm.updateWatermarkFieldEdit(id, value, highlight, pinTop)
-                },
-                onAddCustomField = { label, value, highlight, pinTop ->
-                    vm.addWatermarkCustomField(label, value, highlight, pinTop)
-                },
-                onToggleLogo = { vm.setWatermarkLogoEnabled(it) },
-                onPickLogo = { uri -> vm.setWatermarkLogo(uri) },
                 onOpenAdvanced = {
                     wmCloseAllSheets()
                     wmOpenFullEditor()
@@ -1680,7 +1671,7 @@ fun CameraScreen(
                     showProjectGroups = true
                 },
                 onHelp = { vm.showToast(I18n.t("请到 GitHub 仓库提 Issue 反馈")) },
-                onBulkAdd = { vm.showToast(I18n.t("批量添加历史记录暂未接入，可在字段编辑页逐项输入")) },
+                onExitAll = wmCloseAllSheets,
                 onDismiss = { showEditWatermarkSheet = false },
             )
 

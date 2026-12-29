@@ -9,6 +9,7 @@ import com.engcamera.data.WatermarkStyle
 import com.engcamera.data.locationText
 import com.engcamera.data.localizeDynamicPlaceholder
 import com.engcamera.data.locationLines
+import com.engcamera.data.displayText
 import com.engcamera.i18n.I18n
 import com.engcamera.data.weatherEmojiPrefix
 
@@ -30,33 +31,12 @@ object TemplateHtml {
     /** 额外字段注入点标记 */
     private const val EXTRA_MARKER = "<div data-extra></div>"
 
-    /** 单字段当前显示文本（与 WatermarkRenderer.displayText 同规则，不回退标签） */
+    /** 单字段当前显示文本：与原生渲染同规则（[com.engcamera.data.displayText]），不回退标签 */
     private fun fieldValue(
         f: WatermarkField,
         dynamic: DynamicValues,
         style: WatermarkStyle,
-    ): String {
-        val text = when (f.type) {
-            // 时间格式（v0.6.18）：与原生渲染同规则（网页模板都是"时间整串"渲染）
-            FieldType.DATETIME -> com.engcamera.util.TimeFormat.apply(
-                f.value.ifBlank { dynamic.time },
-                style.timeFormat,
-            )
-            FieldType.LOCATION -> f.locationText(dynamic, style)
-            FieldType.COUNT -> f.value.filter { it.isDigit() }.ifBlank { "1" }
-            FieldType.WEATHER -> f.value.ifBlank {
-                dynamic.weather.ifBlank { com.engcamera.i18n.I18n.t("未获取天气") }
-            }
-            // 盾牌验证行（v0.6.42）：与原生渲染同规则，留空显示本地化默认文案
-            FieldType.VERIFY -> f.value.ifBlank { com.engcamera.i18n.I18n.t("已验证照片真实性") }
-            // 图片水印（v0.6.63）：没有文字内容
-            FieldType.IMAGE, FieldType.NAV_QR -> ""
-            else -> f.value
-        }
-        // 天气 emoji 开关：文本值随开关变化，cacheKey 的 values 部分自动失效触发重渲
-        val localized = localizeDynamicPlaceholder(text)
-        return if (f.type == FieldType.WEATHER && style.weatherEmoji) weatherEmojiPrefix(localized) + localized else localized
-    }
+    ): String = f.displayText(dynamic, style)
 
     // WebView 会折叠纯文本换行。先转义用户文字，只给应用生成的坐标单独设置块级元素。
     private fun locationHtml(f: WatermarkField, dynamic: DynamicValues, style: WatermarkStyle): String {

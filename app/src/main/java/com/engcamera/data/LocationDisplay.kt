@@ -130,7 +130,12 @@ internal fun addressWithoutCoordinates(text: String): String = splitLocation(tex
 private fun AddressParts.locationSource(order: String, hidden: String, dotSep: Boolean): LocationSourceText {
     val base = if (hasStructured()) {
         LocationSourceText(addressLevels(this, order, hidden, dotSep))
-    } else splitLocation(rawLine)
+    } else {
+        // 只有整行原文（系统 Geocoder 回退/旧选择快照）：先解析出县镇与地点名，层级/点格式才能生效
+        val parsed = RawAddressParser.parse(splitLocation(rawLine).address)
+        if (parsed.hasStructured()) LocationSourceText(addressLevels(parsed, order, hidden, dotSep))
+        else splitLocation(rawLine)
+    }
     return if (NavigationLinks.valid(lat, lng)) base.copy(point = lat to lng) else base
 }
 
@@ -161,7 +166,14 @@ private fun DynamicValues.automaticLocation(style: WatermarkStyle): LocationSour
     val text = when {
         point != null && location in listOf("", "未获取定位", "定位中…") -> ""
         location.isBlank() -> I18n.t("未获取定位")
-        else -> legacy.address
+        legacy.address in listOf("未获取定位", "定位中…") -> legacy.address
+        else -> {
+            // 旧缓存只有整行文本：解析成结构化层级后再按当前显示设置拼装
+            val parsed = RawAddressParser.parse(legacy.address)
+            if (parsed.hasStructured())
+                addressLevels(parsed, style.addressOrder, style.addressHidden, style.addressDotSep)
+            else legacy.address
+        }
     }
     return LocationSourceText(text, point)
 }

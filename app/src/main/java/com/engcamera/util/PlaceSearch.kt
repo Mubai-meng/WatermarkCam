@@ -6,7 +6,8 @@ import android.location.Geocoder
 import com.engcamera.data.AddressParts
 import com.engcamera.data.AmapWebConfig
 import com.engcamera.data.assembleAddress
-import com.engcamera.location.AmapWebPlace
+import com.engcamera.location.AmapSdkPlace
+import com.engcamera.location.AmapWebGeocoder
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
@@ -67,6 +68,15 @@ object PlaceSearch {
         } else {
             ""
         }
+        /**
+         * 地点列表副行地址：优先 POI 自带的地址描述（高德 PoiItem.snippet → street，如
+         * 「郭漯路华陂镇派出所」「中国联通东侧」），缺失时只退回区县（今日「华陂镇」副行
+         * 即「上蔡县」），避免把「中国+省市县」整串行政区划塞进一行副标题。
+         */
+        val shortAddress: String =
+            parts.street.ifBlank {
+                parts.district.ifBlank { parts.city }.ifBlank { parts.province }
+            }
     }
 
     private const val PAGE_LIMIT = 50
@@ -91,7 +101,7 @@ object PlaceSearch {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val photonIO = Dispatchers.IO.limitedParallelism(3)
 
-    /** 三路并发（系统 Geocoder / Photon / 高德 Web，高德需配置有效 Key）。回调与返回值都在调用方协程交付，切换关键词即取消。 */
+    /** 三路并发（系统 Geocoder / Photon / 高德 SDK 搜索，高德需配置有效 Key）。回调与返回值都在调用方协程交付，切换关键词即取消。 */
     suspend fun search(
         query: String,
         near: Pair<Double, Double>,
@@ -130,11 +140,12 @@ object PlaceSearch {
         }
         val amap = async(Dispatchers.Default) {
             val key = amapKeyOrNull(amapKey) ?: return@async null
-            AmapWebPlace.search(
+            AmapSdkPlace.search(
+                context = context,
                 query = q,
                 lat = near.first,
                 lng = near.second,
-                key = key,
+                apiKey = key,
                 localOnly = localOnly,
                 category = lookup.category,
             )?.mapNotNull { resultFor(it, near) }
@@ -221,42 +232,66 @@ object PlaceSearch {
         return first.orEmpty() + second.orEmpty()
     }
 
-    /** 真正的周边地点：配置高德 Key 时优先高德周边 POI（按距离排序），失败/为空/超时回退 Photon。 */
+    /**
+     * 真正的周边地点（v0.9.9）：配置高德 Key 时用高德 Android 搜索 SDK 逆地理
+     * （今日水印相机 placeListGroup 同款链路：radius 1000m、extensions=all 的 pois + roads，
+     * 结果保持 SDK 顺序）；逆地理失败/为空回退 PoiSearch 周边检索，再无 Key / 失败才回退 Photon（OSM）。
+     */
     suspend fun nearby(
         near: Pair<Double, Double>,
         amapKey: String = "",
+        context: Context? = null,
     ): List<Result> = withContext(Dispatchers.Default) {
-        val (lat, lon) = biasFor(near) ?: return@withContext emptyList()
+        if (!validCoordinates(near.first, near.second)) return@withContext emptyList()
         val key = amapKeyOrNull(amapKey)
-        if (key == null) {
-            val addresses = photon("reverse?lat=$lat&lon=$lon&radius=6&limit=30")
-                ?: throw IOException("Nearby search unavailable")
-            return@withContext rankedNearby(addresses.mapNotNull { resultFor(it, near) })
-        }
-        val photonDeferred = async {
-            runCatching { photon("reverse?lat=$lat&lon=$lon&radius=6&limit=30") }.getOrNull()
-        }
-        val amapDeferred = async {
-            AmapWebPlace.around(lat, lon, key, radius = AmapWebPlace.NEARBY_RADIUS_M)
-        }
-        val amapPlaces = runCatching {
-            withTimeoutOrNull(AMAP_FIRST_WAIT_MS) { amapDeferred.await() }
-        }.getOrNull()
-        if (!amapPlaces.isNullOrEmpty()) {
-            val extra = if (photonDeferred.isCompleted) {
-                runCatching { photonDeferred.await() }.getOrNull()
-            } else {
-                photonDeferred.cancel()
-                null
+        if (key != null && context != null) {
+            val appContext = context.applicationContext
+            // 今日水印相机「推荐」列表口径（placeListGroup）：逆地理 radius=1000m、extensions=all
+            // 返回的 pois 按 SDK 顺序在前、roads 追加在后；失败/为空才退回 PoiSearch 周边与 Photon。
+            val regeoDeferred = async {
+                AmapWebGeocoder.nearbyPlaces(appContext, near.first, near.second, key)
             }
-            return@withContext rankedNearby(
-                amapPlaces.mapNotNull { resultFor(it, near) } +
-                    extra.orEmpty().mapNotNull { resultFor(it, near) },
-            )
+            val regeoPlaces = runCatching {
+                withTimeoutOrNull(AMAP_FIRST_WAIT_MS) { regeoDeferred.await() }
+            }.getOrNull()
+            if (!regeoPlaces.isNullOrEmpty()) {
+                return@withContext orderedNearby(regeoPlaces.mapNotNull { resultFor(it, near) })
+            }
+            if (regeoDeferred.isActive) regeoDeferred.cancel()
+            // 与外层协程同域启动：超时只等待 4 秒，阻塞中的 SDK 请求在后台自行结束
+            val amapDeferred = async {
+                AmapSdkPlace.around(
+                    context = appContext,
+                    lat = near.first,
+                    lng = near.second,
+                    apiKey = key,
+                    radius = AmapSdkPlace.NEARBY_RADIUS_M,
+                )
+            }
+            val amapPlaces = runCatching {
+                withTimeoutOrNull(AMAP_FIRST_WAIT_MS) { amapDeferred.await() }
+            }.getOrNull()
+            if (!amapPlaces.isNullOrEmpty()) {
+                // 保持高德 SDK 的综合排序，只做半径过滤与同名去重；不混入 Photon 的 OSM 结果
+                return@withContext orderedNearby(amapPlaces.mapNotNull { resultFor(it, near) })
+            }
+            if (amapDeferred.isActive) amapDeferred.cancel()
         }
-        if (amapDeferred.isActive) amapDeferred.cancel()
-        val addresses = photonDeferred.await() ?: throw IOException("Nearby search unavailable")
+        val (lat, lon) = biasFor(near) ?: return@withContext emptyList()
+        val addresses = photon("reverse?lat=$lat&lon=$lon&radius=6&limit=30")
+            ?: throw IOException("Nearby search unavailable")
         rankedNearby(addresses.mapNotNull { resultFor(it, near) })
+    }
+
+    /** 保持数据源顺序（高德 SDK 综合排序），仅过滤 5km 外并合并同名同址重复项 */
+    internal fun orderedNearby(places: List<Result>): List<Result> {
+        val accepted = mutableListOf<Result>()
+        for (place in places) {
+            if (place.distanceMeters !in 0.0..CATEGORY_RADIUS_M) continue
+            if (accepted.any { it.samePlaceAs(place) }) continue
+            accepted += place
+        }
+        return accepted
     }
 
     private fun rankedNearby(places: List<Result>): List<Result> =

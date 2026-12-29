@@ -439,7 +439,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
         )
 
     suspend fun nearbyPlaces(): List<PlaceSearch.Result> =
-        PlaceSearch.nearby(near = currentCoords(), amapKey = amapWebKey())
+        PlaceSearch.nearby(near = currentCoords(), amapKey = amapWebKey(), context = getApplication())
 
     fun rememberPlaceSearch(result: PlaceSearch.Result) = repo.rememberPlaceSearch(
         PlaceHistoryEntry(result.text, result.parts.takeIf { it.hasStructured() || it.hasCoords() }),
@@ -581,6 +581,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app),
                 // 位置和显示设置一次提交。取消对话框时不改工作，确定时不覆盖其他样式。
                 style = locationStyle?.let {
                     s.style.copy(addressHidden = it.addressHidden, addressOrder = it.addressOrder,
+                        addressDotSep = it.addressDotSep,
                         showLatLng = it.showLatLng, coordinateStyle = it.coordinateStyle)
                 } ?: s.style,
                 fields = s.fields.map {

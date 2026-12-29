@@ -224,98 +224,18 @@ fun EditorScreen(
     // 拍后编辑与工作组预览都应沿用该照片的时间、天气及位置。
     val dynamic = photoValues ?: liveValues
     val rotationDeg by vm.rotationDeg.collectAsState()
-    val autoLocation by vm.locationText.collectAsState()
-    val refreshingLocation by vm.refreshingLocation.collectAsState()
-    val refreshingWeather by vm.refreshingWeather.collectAsState()
-    // 失败诊断（v0.6.35）：错误码/超时原因，追加在自动定位/自动天气后面红字显示
-    val locationError by vm.locationError.collectAsState()
-    val weatherError by vm.weatherError.collectAsState()
-    val fieldHistory by vm.fieldHistory.collectAsState()
     val groups by vm.projects.collectAsState()
     val continuousLocation = photoValues == null && groups.currentEntry?.continuousLocation == true
-    // 定位异常（与相机页同一份状态：用户在相机页点过提示条的 X，这里也不再提示）
-    val locDenied by vm.locationPermissionDenied.collectAsState()
-    val locDisabled by vm.locationServiceDisabled.collectAsState()
-
-    fun openAppSettings() {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
-    }
-
-    fun openLocationSettings() {
-        val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
-    }
-
-    fun hasPreciseLocation() = androidx.core.content.ContextCompat.checkSelfPermission(
-        context, Manifest.permission.ACCESS_FINE_LOCATION,
-    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    var preciseLocationGranted by remember { mutableStateOf(hasPreciseLocation()) }
-    var requestingPrecision by remember { mutableStateOf(false) }
-
-    // 位置字段编辑里的"去授权"：先重新申请（首次拒绝后系统不再弹窗），仍拒绝就跳应用设置
-    val locationPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        val ok = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        preciseLocationGranted = hasPreciseLocation()
-        // 仅授予大致位置时，系统可能直接返回已有授权而不再弹出精确位置选项。
-        if (!ok || (requestingPrecision && !preciseLocationGranted)) openAppSettings()
-        else vm.refreshLocation()
-        requestingPrecision = false
-    }
-
-    // 位置字段编辑对话框里的定位提示：与相机页提示条同一套判断，能定位就不显示
-    val locationHintText: String? = when {
-        locDenied -> I18n.t("未获得定位权限，水印位置将无法自动填写")
-        locDisabled -> I18n.t("系统定位服务未开启，水印位置将无法自动填写")
-        // 权限与开关都正常但拿不到点（室内/无 GMS/系统限制）：也给一行提示，
-        // 否则"自动定位：未获取定位"看起来像没做自动定位。
-        // 刷新中的"定位中…"不算失败（马上就有结果，别闪一下提示）
-        isLocationUnavailable(autoLocation) -> I18n.t("暂时无法获取定位，可点下方「刷新定位」重试")
-        else -> null
-    }
-    val locationHintAction: String? = when {
-        locDenied -> I18n.t("去授权")
-        locDisabled -> I18n.t("去开启")
-        else -> null
-    }
-    fun requestLocationPermission(precise: Boolean) {
-        requestingPrecision = precise
-        locationPermLauncher.launch(arrayOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        ))
-    }
-    val onLocationHintAction: () -> Unit = {
-        when {
-            locDenied -> requestLocationPermission(precise = false)
-            locDisabled -> openLocationSettings()
-        }
-    }
 
     // 实时编辑器单独持有定位。拍后确认和相册编辑只用照片的位置。
     if (photoValues == null) {
         LifecycleResumeEffect(vm) {
-            preciseLocationGranted = hasPreciseLocation()
             vm.startLocationSession()
             onPauseOrDispose { vm.stopLocationSession() }
         }
     }
 
     var editingField by remember(groups.current) { mutableStateOf<WatermarkField?>(null) }
-    // 图片字段的编辑对话框（v0.6.63）：走独立的图片形态，不复用文字对话框
-    var editingImageField by remember { mutableStateOf<WatermarkField?>(null) }
-    // 普通字段「添加图片」→ 就地转成图片字段（v0.6.63，用户需求 2026-12-09）：
-    // - convertingFromText：转换前的原字段，图片对话框里点「重置」要原样还原它（标签/内容都在）
-    // - pendingImagePick：已选好但还没存盘的相册图，交给图片对话框打开时补存
-    var convertingFromText by remember { mutableStateOf<WatermarkField?>(null) }
-    var pendingImagePick by remember { mutableStateOf<android.net.Uri?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showProjectGroups by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
@@ -327,9 +247,6 @@ fun EditorScreen(
     LaunchedEffect(closeAllDialogs) {
         if (closeAllDialogs) {
             editingField = null
-            editingImageField = null
-            convertingFromText = null
-            pendingImagePick = null
             showAddDialog = false
             showProjectGroups = false
             showTemplates = false
@@ -784,11 +701,7 @@ fun EditorScreen(
                             hasNavPoint = hasNavPoint,
                             elevated = isDragging,
                             onToggle = { vm.setEnabled(field.id, it) },
-                            onEdit = {
-                                // 图片字段（v0.6.63）走图片对话框；文字字段走原对话框
-                                if (field.type == FieldType.IMAGE) editingImageField = field
-                                else editingField = field
-                            },
+                            onEdit = { editingField = field },
                             onDelete = { vm.remove(field.id) },
                             modifier = if (field.type == FieldType.NAV_QR) Modifier else Modifier
                                 .pointerInput(field.id, state.fields.size) {
@@ -910,189 +823,26 @@ fun EditorScreen(
     }
     } // Box（左滑关闭手势层）结束
 
-    editingField?.let { field ->
-        if (field.type == FieldType.NAV_QR) {
-            val custom = locationField?.customCoordinates != null
-            val manual = locationField?.pickedAddress != null || !locationField?.value.isNullOrBlank()
-            NavigationQrDialog(
-                photoFooter = state.photoFooter,
-                field = field,
-                locationStatus = {
-                    if (hasNavPoint) {
-                        Text(
-                            I18n.t(when {
-                                custom -> "使用自定义经纬度"
-                                manual -> "使用已选地点"
-                                else -> "使用拍摄位置"
-                            }) + " · " + I18n.t("扫码可读坐标"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else {
-                        LocationHintInline(
-                            text = I18n.t(when {
-                                custom -> "自定义坐标无法用于导航，请在「位置」中修改"
-                                manual || photoValues != null -> "无坐标，请在「位置」中自定义经纬度或搜索地点"
-                                else -> "无坐标，暂不生成二维码"
-                            }),
-                            action = if (custom || manual || photoValues != null) null else locationHintAction ?: I18n.t("刷新定位"),
-                            onAction = { if (locationHintAction != null) onLocationHintAction() else vm.refreshLocation() },
-                        )
-                    }
-                },
-                onDismiss = { editingField = null },
-                onConfirm = { position, style ->
-                    vm.updateNavigationQr(field.id, position, style)
-                    editingField = null
-                },
-            )
-        } else if (field.type == FieldType.LOCATION) {
-            LocationFieldDialog(
-                field = field, initialStyle = state.style, dynamic = dynamic,
-                frozen = photoValues != null, busy = refreshingLocation,
-                initialContinuousLocation = continuousLocation, preciseLocationGranted = preciseLocationGranted,
-                onRequestPrecision = { requestLocationPermission(precise = true) },
-                hint = locationHintText, hintAction = locationHintAction, error = locationError,
-                onHint = onLocationHintAction, onRefresh = vm::refreshLocation,
-                onDismiss = { editingField = null },
-                onApply = { edited, options, reset, save, continuous ->
-                    vm.updateField(edited.id, edited.label, edited.value, edited.isTitle,
-                        enable = !reset, pickedAddress = edited.pickedAddress, locationStyle = options,
-                        customCoordinates = edited.customCoordinates, continuousLocation = continuous)
-                    editingField = null
-                    if (save) exitEditor()
-                },
-            )
-        } else EditFieldDialog(
-            field = field,
-            history = (fieldHistory[field.label] ?: emptyList()).reversed(),
-            autoWeather = dynamic.weather, frozen = photoValues != null,
-            refreshingWeather = photoValues == null && refreshingWeather,
-            // 失败诊断（v0.6.35）：有错误时追加在原值后面红字显示，旧值仍可见
-            weatherError = if (photoValues == null) weatherError else "",
-            currentTime = dynamic.time,
-            weatherEmojiOn = state.style.weatherEmoji,
-            onWeatherEmojiChange = { vm.setTemplateSwitch("weatherEmoji", it) },
-            onRefreshWeather = { vm.refreshWeather() },
-            // 时间格式（v0.6.18）：打卡/巡逻/马克工作等固定版式模板不显示选择器
-            timeFormatSupported = com.engcamera.util.TimeFormat.supported(state.style.layout),
-            timeFormat = state.style.timeFormat,
-            onTimeFormatChange = { vm.setTimeFormat(it) },
-            // 品牌 logo（v0.6.16）：仅 4 款工作模板的标题字段显示三元素（开关/选择/重置）
-            logoSupported = state.style.layout in LOGO_LAYOUTS,
-            logoEnabled = state.logoEnabled,
-            logoFile = state.logoFile,
-            logoSize = state.style.logoSize,
-            onLogoEnabledChange = { vm.setLogoEnabled(it) },
-            onPickLogo = { uri -> vm.setLogo(uri) },
-            onResetLogo = { vm.resetLogo() },
-            onLogoSizeChange = { vm.setTemplateScalar("logoSize", it) },
-            // 字段高亮（v0.6.66）：入口只在普通文字字段（deletable）出现；
-            // 网页模板走 HTML 渲染，首批不支持（按钮置灰）
-            highlightSupported = WatermarkTemplates.find(state.templateId)?.backend
-                ?.let { it == TemplateBackend.NATIVE } ?: true,
-            templateStyle = state.style,
-            previewState = state,
-            previewDynamic = dynamic,
-            onHighlightChange = { on, preset, scale, glow, color, persist ->
-                vm.setFieldHighlight(field.id, on, preset, scale, glow, color, persist)
-            },
-            onDismiss = { editingField = null },
-            onConfirm = { label, value, isTitle, step ->
-                vm.updateField(field.id, label, value, isTitle, timeStep = step)
-                editingField = null
-            },
-            onConfirmAndSave = { label, value, isTitle, step ->
-                vm.updateField(field.id, label, value, isTitle, timeStep = step)
-                editingField = null
-                exitEditor()
-            },
-            onResetField = { label, value, isTitle ->
-                // 重置不算"主动编辑"：不自动打开字段开关（用户需求 2026-11-04）
-                vm.updateField(field.id, label, value, isTitle, enable = false)
-                editingField = null
-            },
-            onPickImage = { uri, draft ->
-                // 关掉文字对话框，转由图片对话框接管（图片字段的编辑/新增统一走那条路径）
-                convertingFromText = draft
-                pendingImagePick = uri
-                editingField = null
-            },
-        )
-    }
+    // 字段编辑对话框（v0.9.6 收口）：与今日风格「编辑水印」面板共用 FieldEditHost，
+    // 位置 / 导航二维码 / 图片 / 文字字段的编辑功能、显示格式和读写语义两端完全一致。
+    FieldEditHost(
+        field = editingField,
+        state = state,
+        dynamic = dynamic,
+        photoValues = photoValues,
+        vm = vm,
+        onClose = { editingField = null },
+        onSaveAndExit = exitEditor,
+        resetAll = closeAllDialogs,
+    )
 
-    // 图片字段对话框：编辑已有图片字段，或普通字段「添加图片」后就地转换（v0.6.63）
-    (editingImageField ?: convertingFromText)?.let { field ->
-        val converting = editingImageField == null
-        AddFieldDialog(
-            photoFooter = state.photoFooter,
-            onDismiss = {
-                editingImageField = null
-                convertingFromText = null
-                pendingImagePick = null
-            },
-            onSaveImage = { uri, cb -> vm.saveImageForField(uri, cb) },
-            onConfirmText = { _, label, value ->
-                // 编辑已有图片字段时不会走到这里；只有"文字字段转图片但存图失败"退回文字形态
-                // 才可能命中——此时把用户刚改的标签/内容照常写回，不丢改动
-                if (converting) {
-                    vm.updateField(field.id, label, value, field.isTitle)
-                }
-                editingImageField = null
-                convertingFromText = null
-                pendingImagePick = null
-            },
-            onConfirmImage = { updated ->
-                // 转换时 updateImageField 直接把原字段换成图片字段（id/顺序/开关都保留）；
-                // 开关强制打开——用户刚主动加了一张图，不显示出来只会以为没生效
-                vm.updateImageField(updated.copy(enabled = true))
-                editingImageField = null
-                convertingFromText = null
-                pendingImagePick = null
-            },
-            existingImage = field,
-            onResetToText = { _ ->
-                // 删图切回文字字段：resetImageFieldToText 会把缓存的标签/内容原样还原，
-                // 所以「就地转换」和「本来就是图片」两条路径共用同一个实现
-                vm.resetImageFieldToText(field)
-                editingImageField = null
-                convertingFromText = null
-                pendingImagePick = null
-            },
-            // 确定并保存（编辑）/ 添加（新增与就地转换）都直接回相机页
-            onConfirmImageAndSave = { updated ->
-                vm.updateImageField(updated.copy(enabled = true))
-                editingImageField = null
-                convertingFromText = null
-                pendingImagePick = null
-                exitEditor()
-            },
-            initialPick = pendingImagePick,
-        )
-    }
-
-    if (showAddDialog) {
-        AddFieldDialog(
-            photoFooter = state.photoFooter,
-            onDismiss = { showAddDialog = false },
-            onSaveImage = { uri, cb -> vm.saveImageForField(uri, cb) },
-            onConfirmText = { type, label, value ->
-                vm.addField(type, label, value)
-                showAddDialog = false
-            },
-            onConfirmImage = { field ->
-                vm.addImageField(field)
-                showAddDialog = false
-            },
-            // 新增图片走「添加」按钮（= onConfirmImageAndSave，用户需求 2026-12-09）：
-            // 存好字段后直接回相机页，让用户第一时间看到刚加的图片
-            onConfirmImageAndSave = { field ->
-                vm.addImageField(field)
-                showAddDialog = false
-                exitEditor()
-            },
-        )
-    }
+    AddFieldHost(
+        visible = showAddDialog,
+        state = state,
+        vm = vm,
+        onDismiss = { showAddDialog = false },
+        onSaveAndExit = exitEditor,
+    )
 
     if (showResetConfirm) {
         val tplName = com.engcamera.data.WatermarkTemplates.find(state.templateId)?.name ?: I18n.t("当前模板")
@@ -1117,44 +867,12 @@ fun EditorScreen(
         )
     }
 
-    if (showAntiFakeDialog) {
-        AntiFakeDialog(
-            codeScale = state.codeScale,
-            onCodeScaleChange = vm::setAntiFakeScale,
-            manualCode = state.antiFakeCode,
-            antiFakeOn = state.antiFake,
-            badgeEnabled = state.brandBadge,
-            badgeFile = state.brandBadgeFile,
-            badgeLine1 = state.brandBadgeLine1,
-            badgeLine2 = state.brandBadgeLine2,
-            badgePill = state.brandBadgePill,
-            badgeScale = state.brandBadgeScale,
-            onConfirm = { code ->
-                vm.setAntiFakeCode(code)
-                // 分开关状态由对话框里的开关即时决定，点确定不再改动它
-                // （v0.6.57：以前无条件 setAntiFake(true)，会把用户刚关掉的分开关又打开）
-                showAntiFakeDialog = false
-            },
-            // 自动生成（标题右侧）：清空手动码 = 回到按画面内容计算。
-            // v0.6.57：不再顺带打开分开关——开关状态只由那个开关本身控制
-            onAutoGenerate = {
-                vm.setAntiFakeCode("")
-            },
-            // 防伪码分开关（v0.6.57）：与品牌角标各自独立，都受外层总开关约束
-            onAntiFakeEnabledChange = { vm.setAntiFake(it) },
-            // 品牌角标：即时生效，不走「确定」提交（与 LogoRow 同款交互）
-            onBadgeEnabledChange = { vm.setBrandBadge(it) },
-            onPickOnline = vm::setOnlineBadge,
-            onPickBadge = { uri -> vm.setBrandBadgeImage(uri) },
-            onResetBadge = { vm.resetBrandBadgeImage() },
-            onLine1Change = { vm.setBrandBadgeLine1(it) },
-            onLine2Change = { vm.setBrandBadgeLine2(it) },
-            onPillChange = { vm.setBrandBadgePill(it) },
-            onResetBadgeText = { vm.resetBrandBadgeText() },
-            onBadgeScaleChange = { vm.setBrandBadgeScale(it) },
-            onDismiss = { showAntiFakeDialog = false },
-        )
-    }
+    AntiFakeDialogHost(
+        visible = showAntiFakeDialog,
+        state = state,
+        vm = vm,
+        onDismiss = { showAntiFakeDialog = false },
+    )
 
     com.engcamera.projectgroup.ProjectGroupSelector(
         visible = showProjectGroups,
@@ -1166,278 +884,6 @@ fun EditorScreen(
         visible = showTemplates,
         vm = vm,
         onDismiss = { showTemplates = false },
-    )
-}
-
-/**
- * 防伪码 & 品牌行（v0.6.16 / v0.6.31 / v0.6.57）：字段列表末尾，标题+开关，副行点开编辑对话框。
- *
- * v0.6.57（用户需求 2026-12-05）：这一行的开关改成**总开关**（`marksEnabled`）——
- * 关掉后右下角的防伪码与品牌角标**都不显示**；两个分开关移进对话框里独立控制。
- * 水印锚点高于画面 3/4 时副行转橙提示（指纹采样区是上部 62.5%，水印压进来会污染）。
- */
-@Composable
-private fun AntiFakeRow(
-    enabled: Boolean,
-    antiFakeOn: Boolean,
-    manualCode: String,
-    badgeEnabled: Boolean,
-    watermarkTooHigh: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onOpen: () -> Unit,
-) {
-    val warning = enabled && antiFakeOn && watermarkTooHigh && manualCode.isBlank()
-    CompactFieldRow(
-        title = I18n.t("防伪码&品牌"),
-        subtitle = when {
-            !enabled -> I18n.t("未启用")
-            antiFakeOn && manualCode.isNotBlank() -> I18n.t("手动：{c}").replace("{c}", manualCode)
-            warning -> I18n.t("水印位置过高，防伪校验会失真")
-            antiFakeOn && badgeEnabled -> I18n.t("防伪码 + 品牌角标")
-            antiFakeOn -> I18n.t("仅防伪码（自动：按画面内容计算）")
-            badgeEnabled -> I18n.t("仅品牌角标")
-            else -> I18n.t("两项都已关闭")
-        },
-        leadingIcon = Icons.Default.VerifiedUser,
-        warning = warning,
-        enabled = enabled,
-        onToggle = onToggle,
-        onEdit = onOpen,
-    )
-}
-
-/**
- * 防伪码 & 品牌编辑对话框（v0.6.31）：
- * 上段=防伪码（14 位输入 + 使用说明），「自动生成」移到**标题右侧**
- * （用户需求：像位置/天气那样，不占正文空间）；
- * 下段=品牌角标（开关 / 选图 / 编辑文字 / 重置），全部即时生效。
- * 「编辑文字」展开抽屉（对话框随之加高），三个输入框改三行文案。
- */
-@Composable
-private fun AntiFakeDialog(
-    codeScale: Float,
-    onCodeScaleChange: (Float) -> Unit,
-    manualCode: String,
-    antiFakeOn: Boolean,
-    badgeEnabled: Boolean,
-    badgeFile: String,
-    badgeLine1: String,
-    badgeLine2: String,
-    badgePill: String,
-    badgeScale: Float,
-    onConfirm: (String) -> Unit,
-    onAutoGenerate: () -> Unit,
-    onAntiFakeEnabledChange: (Boolean) -> Unit,
-    onBadgeEnabledChange: (Boolean) -> Unit,
-    onPickOnline: (String) -> Unit,
-    onPickBadge: (android.net.Uri) -> Unit,
-    onResetBadge: () -> Unit,
-    onLine1Change: (String) -> Unit,
-    onLine2Change: (String) -> Unit,
-    onPillChange: (String) -> Unit,
-    onResetBadgeText: () -> Unit,
-    onBadgeScaleChange: (Float) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var text by remember { mutableStateOf(manualCode) }
-    // 文字编辑抽屉展开状态（用户需求：点击展开把窗口加高）
-    var textExpanded by remember { mutableStateOf(false) }
-    val badgePickLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) onPickBadge(uri) }
-    var choosing by remember { mutableStateOf(false) }
-    if (choosing) {
-        BadgePicker(
-            selected = badgeFile,
-            onDismiss = { choosing = false },
-            onSelect = { key ->
-                choosing = false
-                onPickOnline(key)
-            },
-            onLocal = {
-                choosing = false
-                badgePickLauncher.launch(
-                    androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-            },
-        )
-    }
-    val online by OnlineBadges.current.collectAsState()
-    val badgeBmp = remember(badgeFile, online) {
-        com.engcamera.util.BrandBadgeImage.current(badgeFile)
-    }
-    // 选了图片就把文字抽屉收起来（v0.6.42）：「编辑文字」按钮同时隐藏，
-    // 否则状态残留会在之后「重置」时突然又弹出一个展开的输入区
-    LaunchedEffect(badgeFile) {
-        if (badgeFile.isNotBlank()) textExpanded = false
-    }
-    val colors = MaterialTheme.colorScheme
-    EditorDialog(
-        compact = true,
-        onDismissRequest = onDismiss,
-        title = {
-            FieldHeader(I18n.t("防伪码&品牌")) {
-                TextButton(
-                    onClick = { text = ""; onAutoGenerate() },
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                ) {
-                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(I18n.t("自动生成"), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FieldSwitch(I18n.t("防伪码"), I18n.t(when {
-                    !antiFakeOn -> "未启用"
-                    text.isNotBlank() -> "自定义"
-                    else -> "按画面自动生成"
-                }), antiFakeOn, onAntiFakeEnabledChange)
-                if (antiFakeOn) {
-                    OutlinedTextField(
-                        value = text, onValueChange = { text = com.engcamera.util.AntiCounterfeit.sanitizeInput(it) },
-                        placeholder = { Text(I18n.t("14 位大写字母或数字"), style = MaterialTheme.typography.bodyMedium) },
-                        suffix = { Text("${text.length}/14", style = MaterialTheme.typography.labelMedium) },
-                        singleLine = true, shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = I18n.t("防伪码") },
-                    )
-                    Text(I18n.t("留空自动生成。手填码仅供显示，带批注的照片不参与校验。"),
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    SizeSliderRow(
-                        label = I18n.t("防伪码大小"),
-                        value = codeScale,
-                        range = antiFakeScaleRange,
-                        onValueChange = onCodeScaleChange,
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                FieldSwitch(I18n.t("品牌角标"), I18n.t(when {
-                    !badgeEnabled -> "未启用"
-                    OnlineBadges.isOnline(badgeFile) && badgeBmp == null -> "在线角标不可用，暂用文字角标"
-                    OnlineBadges.isOnline(badgeFile) -> "已使用在线角标"
-                    badgeFile.isNotBlank() -> "已使用自定义图片"
-                    badgeLine1.isNotBlank() || badgeLine2.isNotBlank() || badgePill.isNotBlank() -> "已使用自定义文字"
-                    else -> "使用默认角标"
-                }), badgeEnabled, onBadgeEnabledChange)
-                if (badgeEnabled) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        // 编辑文字（带展开 V 标）：仅未使用自定义图片时出现
-                        if (badgeFile.isBlank()) {
-                            TextButton(
-                                onClick = { textExpanded = !textExpanded },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                            ) {
-                                Text(
-                                    I18n.t("编辑文字"),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                                Icon(
-                                    // 展开时 V 标翻转（与模板选项折叠组同款交互）
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp).disclosureArrow(textExpanded),
-                                )
-                            }
-                        }
-                        // 选图
-                        TextButton(
-                            onClick = { choosing = true },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
-                            // 有自定义图就显示缩略图，否则只显示按钮文字
-                            if (badgeBmp != null && !badgeBmp.isRecycled) {
-                                Image(
-                                    bitmap = badgeBmp.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(32.dp, 24.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0xFF323740)),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Text(
-                                I18n.t("选择图片"),
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        // 重置（同时清图片与文字，用户需求「点击重置也…」）
-                        TextButton(
-                            onClick = {
-                                onResetBadge()
-                                onResetBadgeText()
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                I18n.t("重置"),
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                    Column {
-                        // 角标大小拉杆（v0.6.40，用户需求 2026-11-22）：只有导入了自定义图片才出现——
-                        // 文字角标的大小由版面反解（撑满固定宽度），调它没有意义
-                        Disclosure(badgeFile.isNotBlank()) {
-                            SizeSliderRow(
-                                label = I18n.t("角标大小"),
-                                value = badgeScale,
-                                range = 0.4f..2f,
-                                onValueChange = onBadgeScaleChange,
-                            )
-                        }
-                        // ---------- 文字编辑抽屉 ----------
-                        // 只在未使用自定义图片时展开（v0.6.42）：选了图片后「编辑文字」按钮已隐藏，
-                        // 若抽屉还开着就会出现"没有入口却显示着输入框"的错乱状态
-                        Disclosure(textExpanded && badgeFile.isBlank()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ScrollingTextField(
-                                    value = badgeLine1,
-                                    onValueChange = onLine1Change,
-                                    label = { Text(I18n.t("第一行（默认：{d}）").replace("{d}", com.engcamera.util.BottomMarks.DEFAULT_LINE1)) },
-                                    placeholder = { Text(com.engcamera.util.BottomMarks.DEFAULT_LINE1) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                ScrollingTextField(
-                                    value = badgeLine2,
-                                    onValueChange = onLine2Change,
-                                    label = { Text(I18n.t("第二行（默认：{d}）").replace("{d}", com.engcamera.util.BottomMarks.DEFAULT_LINE2)) },
-                                    placeholder = { Text(com.engcamera.util.BottomMarks.DEFAULT_LINE2) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                ScrollingTextField(
-                                    value = badgePill,
-                                    onValueChange = onPillChange,
-                                    label = { Text(I18n.t("角标文字（默认：{d}）").replace("{d}", com.engcamera.util.BottomMarks.DEFAULT_PILL)) },
-                                    placeholder = { Text(com.engcamera.util.BottomMarks.DEFAULT_PILL) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            FieldActions(onDismiss, onPrimary = { onConfirm(text) }, primary = I18n.t("确定"))
-        },
     )
 }
 
@@ -1500,20 +946,6 @@ private fun LogoRow(
     }
 }
 
-/**
- * 尺寸拉杆（v0.6.40）：标签 + 百分比 + Slider。
- * logo 大小与导入角标大小共用，保证两处观感一致（比例值按 % 显示，用户看不懂 0.18）。
- */
-@Composable
-private fun SizeSliderRow(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-) {
-    ValueSliderRow(label, "${(value * 100).roundToInt()}%", value, range, onValueChange)
-}
-
 @Composable
 private fun FieldRow(
     field: WatermarkField,
@@ -1527,72 +959,30 @@ private fun FieldRow(
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val qr = field.type == FieldType.NAV_QR
-    val missingPoint = qr && field.enabled && !hasNavPoint
-    val customPoint = field.type == FieldType.LOCATION && style.showLatLng && field.customCoordinates != null
-    // 图片的 label 保存转换前的标题供重置用，显示时只读图片尺寸。
-    val title = when (field.type) {
-        FieldType.IMAGE -> I18n.t("图片水印")
-        FieldType.NAV_QR -> I18n.t("导航二维码")
-        else -> I18n.t(field.label)
-    }
-    val subtitle = when {
-        missingPoint -> I18n.t("无坐标，暂不生成二维码")
-        qr -> I18n.t("官网选地图") + " · " + (if (photoFooter) I18n.t("照片下方") else navPositionLabel(field.navPosition)) +
-            " · ${field.navStyle.sizePercent}% · " + I18n.t("扫码可读坐标")
-        field.type == FieldType.IMAGE -> imageFieldSubtitle(field)
-        customPoint -> field.locationLines(DynamicValues(), style).text.replace("\n", " · ")
-        field.type == FieldType.LOCATION && (field.pickedAddress != null || field.value.isNotBlank()) ->
-            field.locationLines(DynamicValues(), style).let { it.address.ifBlank { it.coordinates.orEmpty() } }
-        else -> field.value
-    }.ifBlank {
-        when (field.type) {
-            FieldType.DATETIME -> I18n.t("拍照时自动填写时间")
-            FieldType.LOCATION -> if (field.pickedAddress != null) {
-                I18n.t("已选地点，当前地址层级已隐藏")
-            } else I18n.t(if (continuousLocation) "持续定位（可点此处手动编辑）" else "自动定位（可点此处手动编辑）")
-            FieldType.COUNT -> I18n.t("每次拍照自动 +1")
-            FieldType.WEATHER -> I18n.t("自动获取天气（可手动填写）")
-            FieldType.VERIFY -> if (style.layout == "WATER_CLOCK") {
-                "默认：" + com.engcamera.data.TemplatePresets.WATER_CLOCK_VERIFY
-            } else I18n.t("默认：已验证照片真实性")
-            FieldType.SUBTITLE -> I18n.t("默认：执勤巡逻")
-            FieldType.IMAGE -> I18n.t("未选择图片")
-            else -> I18n.t("未填写")
-        }
-    }
+    val s = field.summary(style, hasNavPoint, continuousLocation, photoFooter)
     CompactFieldRow(
-        title = title,
-        subtitle = subtitle,
+        title = s.title,
+        subtitle = s.subtitle,
         enabled = field.enabled,
         onToggle = onToggle,
         onEdit = onEdit,
         modifier = modifier,
-        leadingIcon = if (qr) Icons.Default.QrCode2 else null,
-        warning = missingPoint,
+        leadingIcon = if (field.type == FieldType.NAV_QR) Icons.Default.QrCode2 else null,
+        warning = s.warning,
         elevated = elevated,
-        onDelete = if (!qr && field.deletable) onDelete else null,
+        onDelete = if (field.type != FieldType.NAV_QR && field.deletable) onDelete else null,
     ) {
-        if (field.isTitle) FieldTag(I18n.t("标题"))
-        if (field.type == FieldType.DATETIME) {
-            FieldTag(I18n.t(when {
-                field.timeStep != null -> "规则"
-                field.value.isNotBlank() -> "自定义"
-                else -> "实时"
-            }), custom = field.value.isNotBlank())
-        } else if (field.type in AUTO_FIELD_TYPES && (field.value.isNotBlank() || field.pickedAddress != null || customPoint)) {
-            FieldTag(I18n.t("自定义"), custom = true)
-        }
-        if (field.highlight && field.deletable && field.type != FieldType.IMAGE) {
-            FieldTag(I18n.t("高亮"))
-        }
+        // 标签顺序与共享口径一致：标题 → 实时/自定义/规则 → 高亮
+        if (s.isTitleField) FieldTag(I18n.t("标题"))
+        if (s.autoTag != null) FieldTag(s.autoTag, custom = s.autoTagCustom)
+        if (s.highlightTag) FieldTag(I18n.t("高亮"))
     }
 }
 
 /** 两行正文只占 36dp。开关缩小到约 38×23dp，外层独立接收 48×48dp 范围内的点按。
  *  不固定行高，大字号时允许正文自然撑开；编辑与开关、删除各自拥有独立的触摸区域。 */
 @Composable
-private fun CompactFieldRow(
+internal fun CompactFieldRow(
     title: String,
     subtitle: String,
     enabled: Boolean,
@@ -1709,35 +1099,6 @@ private fun FieldTag(text: String, custom: Boolean = false) {
 }
 
 /**
- * 图片字段在编辑器列表里的副行文案（v0.6.63，用户需求 2026-12-09）。
- *
- * 用户明确要看到图片的**像素尺寸**（「1080px × 1440px」）。只读文件头 bounds，
- * 不解码位图——列表滚动时每行都会调它。
- *
- * 尺寸取不到（文件丢失/尚未落盘）时退回「图片水印 · 大小% · 不透明度%」，
- * 至少让用户知道这行是张图而不是空字段。
- */
-private fun imageFieldSubtitle(field: WatermarkField): String {
-    if (field.imageFile.isBlank()) return ""
-    val dim = com.engcamera.util.WatermarkImageStore.dimensionsOf(field.imageFile)
-    return if (dim != null) {
-        "${dim.first}px × ${dim.second}px"
-    } else {
-        I18n.t("图片水印") + " · " + "${(field.imageSize * 100).roundToInt()}%" +
-            " · " + "${field.imageOpacity}%"
-    }
-}
-
-/**
- * 定位真的拿不到（区别于"定位中…"：刷新正在进行，马上可能有结果，不该闪提示）。
- */
-private fun isLocationUnavailable(text: String): Boolean {
-    val t = text.trim()
-    if (t.isEmpty()) return true
-    return t.startsWith(I18n.t("未获取定位")) || t.startsWith("未获取定位")
-}
-
-/**
  * 位置字段编辑对话框里的定位提示条（与相机页 LocationHintBar 同一套文案与动作）：
  * 权限缺失/定位开关关闭时顶掉"自动定位：…"这一行，能定位时不显示。
  */
@@ -1809,20 +1170,6 @@ internal fun ErrorLine(text: String) {
         )
     }
 }
-
-/** 支持品牌 logo 的布局（用户需求 2026-11-04：仅 4 款工作类模板） */
-private val LOGO_LAYOUTS = setOf("CLASSIC", "TODAY_CARD", "MARK_CARD", "MARK_CARD_LIGHT")
-
-/**
- * 「会自动生成内容」的字段类型（v0.6.34，用户需求 2026-11-16）。
- *
- * 只有这几类字段才存在"自定义"语义：内容本来由系统按拍照时刻自动填写，
- * 用户手动改写才叫定格。备注/标题/施工单位等本来就是用户自己填的，不显示「自定义」。
- *
- * 防伪码不在这份清单里——它不是 WatermarkField，是独立的开关+手动码
- * （见 [AntiFakeRow] 与防伪码对话框的标题 tag）。
- */
-private val AUTO_FIELD_TYPES = setOf(FieldType.DATETIME, FieldType.LOCATION, FieldType.WEATHER)
 
 @Composable
 internal fun EditFieldDialog(
@@ -2328,10 +1675,11 @@ internal fun DialogActionText(text: String, onClick: () -> Unit) {
     )
 }
 
-/** 坐标已独立成行。地址层级保持常驻，长按排序使用冻结的命中区域。 */
+/** 坐标已独立成行。地址层级保持常驻，长按排序使用冻结的命中区域；下方提供「 · 」分隔开关与今日原版一键套用。 */
 @Composable
 internal fun AddressOptionsSection(
-    order: String, hidden: String, onOrderChange: (String) -> Unit, onHiddenChange: (String) -> Unit,
+    order: String, hidden: String, dotSep: Boolean,
+    onOrderChange: (String) -> Unit, onHiddenChange: (String) -> Unit, onDotSepChange: (Boolean) -> Unit,
 ) {
     val orderedKeys = (parseAddressKeys(order) + AddressParts.ALL_KEYS).distinct().filterNot { it == AddressParts.KEY_COORDS }
     val hiddenSet = parseAddressKeys(hidden).toSet()
@@ -2573,6 +1921,35 @@ internal fun AddressOptionsSection(
                         )
                     }
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .toggleable(dotSep, role = Role.Switch) { onDotSepChange(it) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(I18n.t("地点分隔符"), style = MaterialTheme.typography.titleSmall)
+                    Text(I18n.t("固定为「县+镇/乡 · 具体地点」（今日原版格式）"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = dotSep, onCheckedChange = null)
+            }
+            TextButton(
+                onClick = {
+                    onOrderChange(AddressParts.DEFAULT_ORDER)
+                    // 只留「区·街道」与「地点·小区」，配「 · 」即得今日「上蔡县华陂镇 · 华陂派出所」
+                    onHiddenChange("country,province,city,street,postcode")
+                    onDotSepChange(true)
+                },
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text(I18n.t("套用今日原版地点格式"), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -2951,7 +2328,6 @@ private fun TimeWheelPicker(
         wheel(60, second, onSecondChange)
     }
 }
-
 
 /** 「时间格式」入口行（v0.6.18，用户需求 2026-11-09）：时间输入框正下方，点开格式选择器 */
 @Composable

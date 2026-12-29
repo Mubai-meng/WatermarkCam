@@ -3,16 +3,16 @@ package com.engcamera.data
 import kotlinx.serialization.Serializable
 
 /**
- * 高德 Web 服务 API（逆地理编码）配置（v0.8.1）。
+ * 高德 Android 搜索 SDK 配置（v0.9.7，地点检索 + 逆地理编码）。
  *
- * 只通过一次 HTTP 请求补全水印地址（村 / 道路 / 小区 / 店铺级），不引入高德 SDK
- * 与原生库，APK 体积不增加；未配置或请求失败时仍回退系统 Geocoder 与 Photon。
+ * Key 由用户在设置页自行填写（高德开放平台「Android 平台」Key，绑定包名与签名 SHA1），
+ * 运行时通过 ServiceSettings.setApiKey 交给搜索 SDK；未配置或请求失败时仍回退系统 Geocoder 与 Photon。
  */
 @Serializable
 data class AmapWebConfig(
     /** 总开关：关闭后不再请求高德，仅使用系统定位服务解析地址 */
     val enabled: Boolean = true,
-    /** 高德控制台「Web服务」类型 Key（32 位十六进制） */
+    /** 高德开放平台「Android 平台」类型 Key（32 位十六进制） */
     val apiKey: String = "",
 ) {
     /** 去掉首尾空白后的 Key */
@@ -32,7 +32,7 @@ data class AmapWebConfig(
 
         fun normalizeKey(key: String): String = key.trim()
 
-        /** 高德 Web 服务 Key 固定 32 位十六进制字符 */
+        /** 高德 Android 平台 Key 固定 32 位十六进制字符 */
         fun isValidKey(key: String): Boolean = KEY_REGEX.matches(key)
 
         /** 打码：保留前 4 位与后 4 位，中间以 * 代替；过短则全部打码 */
